@@ -119,13 +119,13 @@ When you run the install command again later, to switch agents or update DatRail
 Containers running now:
    1) my-agent   (python:3.12-slim, Up 10 minutes)
    d) the demo agent, to try DatRail first
-   o) an agent in an OpenShell sandbox that isn't running yet (you'll type its name)
-   c) a container that isn't running yet (you'll type its name)
+   o) an agent in an OpenShell sandbox that isn't running yet (you'll type its exact name)
+   c) a container that isn't running yet (you'll type its exact name)
    n) my agent doesn't run in a container
 Your choice:
 ```
 
-Your list shows your own containers in place of `my-agent`. If none are running, it says `No container is running now, apart from DatRail's own.` instead, followed by the same letters. Type one choice and press **Return**:
+Your list shows your own containers in place of `my-agent`. If none are running, it says `No container is running now, apart from DatRail's own.` instead, and that the usual way is to start your agent's container first and run the install command again; the same letters follow. Type one choice and press **Return**:
 
 | Type | To |
 | --- | --- |
@@ -254,7 +254,8 @@ Removing it deletes DatRail's data and its downloads. It never touches your agen
 | `install.sh: DatRail is already running from ...` | Another copy of DatRail is running. In the folder the message names, run `docker compose down` (its data is kept), then run the install command again. |
 | `Your choice:` comes back with `Type one of the numbers or letters above.` | Type exactly one of the choices shown, such as `1` or `d`, and press **Return**. |
 | Your agent isn't in the list | It has to run in a Docker container, and the container has to be running now. Check Step 3. If it isn't started yet, pick `c` and type its name. |
-| `install.sh: the stack didn't start; ...` | Look at the lines just above it. If they mention port 8000 (`port is already allocated` or `address already in use`), another program uses that port: install on another one with `curl -fsSL https://raw.githubusercontent.com/datrail/datrail-project/master/install.sh \| bash -s -- --port 18000`, then open http://127.0.0.1:18000 . Otherwise, in `~/datrail`, run `docker compose logs` to see why, then run the install command again. |
+| `install.sh: port 8000 is in use` (or the port you gave) | Another program uses that port. Install on another one with `curl -fsSL https://raw.githubusercontent.com/datrail/datrail-project/master/install.sh \| bash -s -- --port 18000`, then open http://127.0.0.1:18000 . |
+| `install.sh: the stack didn't start; ...` | In `~/datrail`, run `docker compose logs` to see why, then run the install command again. |
 | The install takes several minutes | It's downloading DatRail, about 540 MB. A slow connection takes longer. Later starts take seconds. |
 | `install.sh: RailDash didn't become healthy in 3 minutes` | In `~/datrail`, run `docker compose logs raildash` to see why, then run the install command again. |
 | The browser says it can't reach 127.0.0.1:8000 | DatRail isn't running, or Docker Desktop is closed. Open Docker Desktop, then in `~/datrail` run `docker compose ps`. If you installed on another port, use that one. |

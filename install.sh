@@ -10,17 +10,17 @@
 #     | bash -s -- --agent my-agent --yes
 #
 # It checks Docker, downloads docker-compose.yml into a directory of its own
-# (~/datrail by default), checks in RailMon's image that the probes can run
-# (a host that can't is told before .env is written or anything starts),
-# writes the choices into a .env file beside it, starts the stack, and waits
-# until RailDash answers.
+# (~/datrail by default), checks that RailDash's port is free and, in
+# RailMon's image, that the probes can run (a host that can't is told before
+# .env is written or anything starts), writes the choices into a .env file
+# beside it, starts the stack, and waits until RailDash answers.
 # Afterwards, plain `docker compose` commands in that directory work as
 # INSTALL.md describes. Running it again changes the choices in place; it
 # never deletes RailDash's data. After an upgrade it removes the previous
 # release's DatRail images.
 #
 # It runs under macOS's own bash 3.2 as well as Linux's bash, and needs only
-# docker and curl.
+# docker and curl besides the shell's usual tools.
 set -euo pipefail
 
 usage() {
@@ -91,7 +91,10 @@ case $ref in '' | *[!A-Za-z0-9._/-]*) die "--ref takes a branch, tag or commit: 
 # Answers come from the terminal, so `curl ... | bash` can still ask: there
 # stdin is the script itself. Without a terminal they come from stdin
 # (`bash install.sh < answers`), except when stdin is this script: then
-# there is nobody to ask, and --yes is the way.
+# there is nobody to ask, and --yes is the way. With the agent named, nothing
+# has to be asked, so that run goes on; a question it would have liked to
+# ask (can_ask=0) is told instead, as with --yes.
+can_ask=1
 if [ "$yes" = 0 ] && { exec 3< /dev/tty; } 2> /dev/null; then
   :
 elif [ "$yes" = 0 ] && [ "$check_only" = 0 ] && [ "$demo" = 0 ] && [ -z "$agent" ] \
@@ -99,6 +102,7 @@ elif [ "$yes" = 0 ] && [ "$check_only" = 0 ] && [ "$demo" = 0 ] && [ -z "$agent"
   die "there's no terminal to ask in; run it with --yes and --agent NAME or --demo (--help lists them)" 2
 else
   exec 3<&0
+  [ -n "${BASH_SOURCE[0]:-}" ] || can_ask=0
 fi
 ask() { # ask PROMPT DEFAULT -> $answer
   if [ "$yes" = 1 ]; then answer=$2; return; fi
@@ -244,6 +248,25 @@ other=$(docker ps --filter label=com.docker.compose.service=raildash \
   | grep -v "^$project|" | head -n 1 || true)
 [ -z "$other" ] || die "DatRail is already running from ${other#*|} (Compose project ${other%%|*}). Stop it there first (docker compose down keeps its data), then run this again."
 
+# RailDash's port has to be free before anything is asked, .env written or
+# the stack started, unless this stack's own RailDash is the one on it (a run
+# that keeps the port). Something answering on 127.0.0.1:PORT counts as in use;
+# bash connects by itself, so no other tool is needed. Docker on another
+# host (DOCKER_HOST) publishes the port there, where nothing here can look,
+# so then the check is skipped.
+port_in_use() { # port_in_use PORT
+  (exec 3<> "/dev/tcp/127.0.0.1/$1") 2> /dev/null
+}
+previous_port=""
+[ ! -f .env ] || previous_port=$(sed -n 's/^RAILDASH_PORT=//p' .env | tail -n 1)
+previous_port=${previous_port:-8000}
+wanted_port=${port:-$previous_port}
+ours=$(docker compose ps -q raildash 2> /dev/null || true)
+case ${DOCKER_HOST:-} in "" | unix://*) docker_here=1 ;; *) docker_here=0 ;; esac
+if [ "$docker_here" = 1 ] && { [ -z "$ours" ] || [ "$wanted_port" != "$previous_port" ]; } && port_in_use "$wanted_port"; then
+  die "port $wanted_port is in use; pick another with --port, and open RailDash on that one instead."
+fi
+
 step "Checking that RailMon's probes can run here"
 check_probes
 
@@ -271,6 +294,44 @@ running() { # running CHOICE: the container (or sandbox's container) is up
       [ -n "$(docker ps -q --filter "label=openshell.ai/sandbox-name=${1#openshell:}" --filter label=openshell.ai/isolation-role=sandbox)" ] ;;
     *) [ "$(docker inspect --type container --format '{{.State.Running}}' "$1" 2> /dev/null)" = true ] ;;
   esac
+}
+
+# Edits (a character inserted, deleted or replaced) that turn one name into
+# the other, case apart.
+distance() { # distance A B
+  awk -v a="$1" -v b="$2" 'BEGIN {
+    a = tolower(a); b = tolower(b); la = length(a); lb = length(b)
+    for (j = 0; j <= lb; j++) prev[j] = j
+    for (i = 1; i <= la; i++) {
+      cur[0] = i
+      for (j = 1; j <= lb; j++) {
+        m = prev[j] + 1
+        if (cur[j - 1] + 1 < m) m = cur[j - 1] + 1
+        c = (substr(a, i, 1) != substr(b, j, 1))
+        if (prev[j - 1] + c < m) m = prev[j - 1] + c
+        cur[j] = m
+      }
+      for (j = 0; j <= lb; j++) prev[j] = cur[j]
+    }
+    print prev[lb]
+  }'
+}
+
+# The running name nearest to NAME when it is within two edits (one, for a
+# name under five characters): a typo and an agent that isn't started yet
+# look the same to Docker, so the near miss is pointed out.
+closest() { # closest NAME CANDIDATES (one per line) -> the nearest, or nothing
+  local best="" best_d=3 limit=2 n d
+  [ "${#1}" -ge 5 ] || limit=1
+  [ -n "$2" ] || return 0
+  while IFS= read -r n; do
+    [ -n "$n" ] || continue
+    d=$(distance "$1" "$n")
+    if [ "$d" -le "$limit" ] && [ "$d" -lt "$best_d" ]; then best=$n; best_d=$d; fi
+  done <<EOF
+$2
+EOF
+  printf '%s' "$best"
 }
 
 not_in_a_container() {
@@ -301,10 +362,11 @@ $list
 EOF
   else
     say "No container is running now, apart from DatRail's own."
+    say "Start your agent's container first, then run this again: it will be listed here. Or:"
   fi
   say "   d) the demo agent, to try DatRail first"
-  say "   o) an agent in an OpenShell sandbox that isn't running yet (you'll type its name)"
-  say "   c) a container that isn't running yet (you'll type its name)"
+  say "   o) an agent in an OpenShell sandbox that isn't running yet (you'll type its exact name)"
+  say "   c) a container that isn't running yet (you'll type its exact name)"
   say "   n) my agent doesn't run in a container"
   while :; do
     ask "Your choice:" ""
@@ -343,8 +405,36 @@ if [ -n "$agent" ]; then
       [ "$desktop" = 0 ] || die "an agent in an OpenShell sandbox needs native Linux; OpenShell doesn't run on Docker Desktop (INSTALL.md#an-agent-in-an-openshell-sandbox)."
       ;;
     *)
-      docker inspect --type container "$agent" > /dev/null 2>&1 \
-        || say "No container named $agent exists yet. DatRail will wait for it and attach when it starts."
+      # A name no container has is either an agent that isn't started yet,
+      # which is supported, or a typo, which would look like success. So the
+      # running containers are shown, and a near miss asked about; a run
+      # that can't be asked (--yes, or the script on stdin) is told and goes
+      # on. Only a container name is guessed (the list shows sandboxes too):
+      # a sandbox name has its own checks above, which ran on the name given.
+      # And only a name the check above would pass: the guess replaces a
+      # name that passed it, and the list is text Docker printed.
+      if ! docker inspect --type container "$agent" > /dev/null 2>&1; then
+        say "No container named $agent exists yet."
+        others=$(candidates | cut -d'|' -f1)
+        [ -z "$others" ] || say "Containers running now: $(printf '%s\n' "$others" | paste -sd, - | sed 's/,/, /g')"
+        nearest=$(closest "$agent" "$(printf '%s\n' "$others" | grep -v '^openshell:' | grep -v '[^A-Za-z0-9_.-]' || true)")
+        if [ -n "$nearest" ] && [ "$yes" = 0 ] && [ "$can_ask" = 1 ]; then
+          # Read directly, not through ask(): with no answer (stdin at its
+          # end) the name given stays, as it does with --yes, since the
+          # agent was named and nothing else has to be asked. A last line
+          # with no newline after it is still an answer.
+          printf 'Did you mean %s? [Y/n] ' "$nearest" >&2
+          if IFS= read -r answer <&3 || [ -n "$answer" ]; then
+            case $answer in n* | N*) ;; *) agent=$nearest ;; esac
+          else
+            printf '\n' >&2
+            say "No answer, so the name stays as given."
+          fi
+        elif [ -n "$nearest" ]; then
+          say "Did you mean $nearest? If so, run this again with --agent $nearest."
+        fi
+        [ "$agent" = "$nearest" ] || say "DatRail will wait for $agent and attach when it starts."
+      fi
       ;;
   esac
 fi
@@ -413,8 +503,7 @@ EOF
   say "Watching $agent${agent_key:+, filed as $agent_key}."
 fi
 [ -z "$port" ] || set_env RAILDASH_PORT "$port"
-port=$(sed -n 's/^RAILDASH_PORT=//p' .env | tail -n 1)
-port=${port:-8000}
+port=$wanted_port
 
 # ---------------------------------------------------------------- start it
 step "Starting DatRail (the first run downloads the rest of its images)"
