@@ -207,8 +207,10 @@ jobs:
 
   # install.sh's upgrade, as a user re-running it gets it (DR-302): an install
   # from an older file pinning by tag, then from this commit's digest pins,
-  # on the runner's image store and on the containerd store Docker Desktop
-  # uses. install.sh downloads the file, so the commit is the PR's head.
+  # on overlay2, the store a Docker Engine upgraded from before 29 keeps, and
+  # on the containerd store that Docker Desktop and a new Engine use. Each
+  # is set explicitly, since the runner's Docker already defaults to
+  # containerd. install.sh downloads the file, so the commit is the PR's head.
   upgrade:
     if: inputs.railmon_image == '' && inputs.raildash_image == ''
     runs-on: ubuntu-26.04
@@ -216,18 +218,24 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        store: [runner, containerd]
+        store: [overlay2, containerd]
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Use the containerd image store, as Docker Desktop does
-        if: matrix.store == 'containerd'
+      - name: Use the ${{ matrix.store }} image store
+        env:
+          CONTAINERD: ${{ matrix.store == 'containerd' }}
         run: |
           conf=$(sudo cat /etc/docker/daemon.json 2>/dev/null || echo '{}')
-          jq '.features["containerd-snapshotter"] = true' <<<"$conf" | sudo tee /etc/docker/daemon.json
+          jq --argjson on "$CONTAINERD" '.features["containerd-snapshotter"] = $on' <<<"$conf" | sudo tee /etc/docker/daemon.json
           sudo systemctl restart docker
-          docker info -f '{{.DriverStatus}}' | tee /dev/stderr | grep -q 'io.containerd.snapshotter'
+          store=$(docker info -f '{{.Driver}} {{.DriverStatus}}' | tee /dev/stderr)
+          if [[ $CONTAINERD == true ]]; then
+            grep -q 'io.containerd.snapshotter' <<<"$store"
+          else
+            ! grep -q 'io.containerd.snapshotter' <<<"$store" && grep -q '^overlay2' <<<"$store"
+          fi
       - name: Upgrade with install.sh from tag pins to digest pins
         env:
           EVIDENCE_DIR: ${{ runner.temp }}/upgrade

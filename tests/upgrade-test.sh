@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # install.sh's upgrade on a real Docker (DR-302): an install from an older
 # docker-compose.yml that pins the images by tag, then install.sh again from
-# this commit, whose file pins them by tag and digest. Run once on the
-# runner's own image store and once on the containerd image store, which is
-# Docker Desktop's default; tests/install-sh-test.sh covers the same cleanup
+# this commit, whose file pins them by tag and digest. CI runs it once on
+# overlay2 and once on the containerd image store, Docker Desktop's
+# default; tests/install-sh-test.sh covers the same cleanup
 # with a stand-in docker.
 #
 # Each component goes one of the cleanup's two ways, read from the two files'
@@ -38,7 +38,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-docker info -f '{{.DriverStatus}}' > "$evidence/store.txt"
+docker info -f '{{.Driver}} {{.DriverStatus}}' > "$evidence/store.txt"
 old=$(pins "$from")
 new=$(pins "$to")
 printf '%s\n' "$old" > "$evidence/pins-from.txt"
