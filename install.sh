@@ -450,22 +450,35 @@ docker compose ps
 # Keyed on the .old file rather than on this run's download, so a run after
 # an upgrade that stopped before RailDash was healthy still cleans up; a
 # later run finds DatRail's old images gone and prints the rest again.
+# An image the new file names too, by another name (a tag the old file
+# named that the new one pins by digest), is the one the stack runs: left
+# alone. Removing a name:tag@digest reference removes only that reference,
+# so an image first pulled by its tag keeps that tag; DatRail's other names
+# for the same image are removed with it.
 if [ -z "$compose_file" ] && [ -f "$target.old" ] && ! cmp -s "$target" "$target.old"; then
   new_images=$(docker compose config --images 2> /dev/null | sort -u) || new_images=
   old_images=$(docker compose -f "$target.old" config --images 2> /dev/null | sort -u) || old_images=
   if [ -z "$new_images" ] || [ -z "$old_images" ]; then
     say "Couldn't list the images the old docker-compose.yml named, so none are removed."
   else
+    new_ids=$(while IFS= read -r image; do docker image inspect -f '{{.Id}}' "$image" 2> /dev/null || :; done <<< "$new_images")
     removed="" failed="" left=""
     while IFS= read -r image; do
       case $image in "" | -*) continue ;; esac
-      docker image inspect "$image" > /dev/null 2>&1 || continue
+      id=$(docker image inspect -f '{{.Id}}' "$image" 2> /dev/null) || continue
+      grep -qxF -e "$id" <<< "$new_ids" && continue
       if [ -n "$(docker ps -aq --filter "ancestor=$image")" ]; then
         [ "$image" = alpine:latest ] || say "Keeping $image: a container still uses it."
         continue
       fi
       case $image in
-        ghcr.io/datrail/*) if docker image rm "$image" > /dev/null 2>&1; then removed="$removed $image"; else failed="$failed $image"; fi ;;
+        ghcr.io/datrail/*)
+          ok=y
+          docker image rm "$image" > /dev/null 2>&1 || ok=
+          for ref in $(docker image inspect -f '{{range .RepoTags}}{{.}} {{end}}' "$id" 2> /dev/null); do
+            case $ref in ghcr.io/datrail/*) docker image rm "$ref" > /dev/null 2>&1 || ok= ;; esac
+          done
+          if [ -n "$ok" ]; then removed="$removed $image"; else failed="$failed $image"; fi ;;
         *) left="$left $image" ;;
       esac
     done < <(comm -23 <(echo "$old_images") <(echo "$new_images"); echo alpine:latest)

@@ -215,8 +215,9 @@ What is left afterwards, and how to remove it:
   hand, a skipped release or a stack run from another directory ([Stop and
   reset](#stop-and-reset); `install.sh`'s own update removes the previous
   release's, see [Images](#images)): `--rmi all` removes only the images the
-  current `docker-compose.yml` names. `docker image ls 'ghcr.io/datrail/*'`
-  lists the ones left; `docker image rm` removes each.
+  current `docker-compose.yml` names, and an image first pulled by its tag,
+  before the file pinned digests, keeps that tag. `docker image ls
+  'ghcr.io/datrail/*'` lists the ones left; `docker image rm` removes each.
 - **Docker.** On a Mac or Windows, Docker Desktop or WSL stay installed;
   remove them like any other app if nothing else needs them.
 - **On a VM made with [`gcp-vm.sh`](gcp-vm.sh)**, your membership of the
