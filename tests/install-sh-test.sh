@@ -24,7 +24,9 @@ cat > "$work/bin/docker" <<'EOF'
 # For an upgrade: FAKE_NEW_IMAGES and FAKE_OLD_IMAGES are the images
 # docker-compose.yml and docker-compose.yml.old name, FAKE_IN_USE the images
 # a container uses, FAKE_ALPINE that alpine:latest is on the host, and
-# FAKE_RM_FAILS that removing an image fails. FAKE_COMPOSE is the file the
+# FAKE_RM_FAILS that removing an image fails. An image's ID is its name
+# without a digest, so name:tag@digest and name:tag are one image, and its
+# tag is listed until the log shows it removed. FAKE_COMPOSE is the file the
 # stand-in curl downloads.
 echo "docker $*" >> "$FAKE_LOG"
 last=${!#}
@@ -38,6 +40,11 @@ case "$*" in
   "compose config --images railmon-listen")
     image=$(sed -n 's/^RAILMON_IMAGE=//p' .env 2> /dev/null | tail -n 1)
     printf 'nginx:1.30-alpine\n%s\n' "${image:-ghcr.io/datrail/railmon:test}" ;;
+  "image inspect -f {{.Id}} "*)
+    { [ "$last" != alpine:latest ] || [ -n "${FAKE_ALPINE:-}" ]; } && [ -z "${FAKE_NOT_PULLED:-}" ] \
+      && echo "id:${last%%@*}" ;;
+  "image inspect -f {{range .RepoTags}}{{.}} {{end}} "*)
+    grep -qxF "docker image rm ${last#id:}" "$FAKE_LOG" || echo "${last#id:}" ;;
   "image inspect alpine:latest") [ -n "${FAKE_ALPINE:-}" ] ;;
   "image inspect "*) [ -z "${FAKE_NOT_PULLED:-}" ] ;;
   "pull -q "*) [ -z "${FAKE_PULL_FAILS:-}" ] && echo sha256:0123 ;;
@@ -370,6 +377,25 @@ if FAKE_OLD_IMAGES=$old FAKE_RM_FAILS=1 upgrade "$d" < /dev/null \
   && ! grep -q 'Removed the previous release' "$work/out"; then
   ok "a DatRail image that won't go is named apart from the others"
 else bad "a DatRail image that won't go is named apart from the others"; fi
+# The same tag, now pinned by its digest, is the image the stack runs: not
+# removed and not reported. An old digest pin goes with the tag the image was
+# first pulled by, which removing the pin alone leaves behind.
+d=$work/fourteen
+if FAKE_OLD_IMAGES="ghcr.io/datrail/railmon:m20 ghcr.io/datrail/raildash:old" \
+    FAKE_NEW_IMAGES="ghcr.io/datrail/railmon:m20@sha256:aa nginx:1.30-alpine" upgrade "$d" < /dev/null \
+  && ! grep -q '^docker image rm ghcr.io/datrail/railmon' "$FAKE_LOG" \
+  && ! grep -q 'railmon:m20' "$work/out" \
+  && has "$FAKE_LOG" "docker image rm ghcr.io/datrail/raildash:old"; then
+  ok "an upgrade that pins the same tag by digest keeps that image, silently"
+else bad "an upgrade that pins the same tag by digest keeps that image, silently"; fi
+d=$work/fifteen
+if FAKE_OLD_IMAGES="ghcr.io/datrail/railmon:m20@sha256:aa" \
+    FAKE_NEW_IMAGES="ghcr.io/datrail/railmon:m21@sha256:bb nginx:1.30-alpine" upgrade "$d" < /dev/null \
+  && has "$FAKE_LOG" "docker image rm ghcr.io/datrail/railmon:m20@sha256:aa" \
+  && has "$FAKE_LOG" "docker image rm ghcr.io/datrail/railmon:m20" \
+  && grep -qxF 'Removed the previous release'"'"'s images: ghcr.io/datrail/railmon:m20@sha256:aa' "$work/out"; then
+  ok "an old digest pin is removed with the tag the image was pulled by"
+else bad "an old digest pin is removed with the tag the image was pulled by"; fi
 # An upgrade that stopped before RailDash was healthy left the .old file; the
 # next run downloads the same file and still cleans up.
 d=$work/thirteen
