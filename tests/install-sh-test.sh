@@ -28,6 +28,7 @@ cat > "$work/bin/docker" <<'EOF'
 # without a digest, so name:tag@digest and name:tag are one image, and its
 # tag is listed until the log shows it removed. FAKE_COMPOSE is the file the
 # stand-in curl downloads.
+# FAKE_NO_STACK: this stack's RailDash isn't running until `compose up` ran.
 echo "docker $*" >> "$FAKE_LOG"
 last=${!#}
 case "$*" in
@@ -64,7 +65,9 @@ case "$*" in
     else exit 1; fi ;;
   "inspect --format {{.State.Health.Status}} raildash-id") echo healthy ;;
   inspect\ *) [[ " ${FAKE_RUNNING:-} ${FAKE_EXISTING:-} " == *" $last "* ]] ;;
-  "compose ps -q raildash") echo raildash-id ;;
+  "compose ps -q raildash")
+    # FAKE_NO_STACK: no RailDash of this stack until `compose up` ran.
+    if [ -z "${FAKE_NO_STACK:-}" ] || grep -q '^docker compose up' "$FAKE_LOG"; then echo raildash-id; fi ;;
   "compose ps" | "compose up -d --remove-orphans" | compose\ rm\ -sf\ *) exit 0 ;;
   *) echo "fake docker: unexpected: $*" >&2; exit 99 ;;
 esac
@@ -95,6 +98,8 @@ run() {
 ok() { echo "ok    $*"; }
 bad() { echo "FAIL  $*"; sed 's/^/      | /' "$work/out"; fails=$((fails + 1)); }
 has() { grep -qxF -- "$2" "$1"; }
+# A port nothing listens on, for a case that needs one and doesn't care which.
+free_port() { python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
 
 # 1. --yes --agent: .env and the override; the running agent left alone.
 d=$work/one
@@ -146,10 +151,11 @@ else ok "an OpenShell sandbox on Docker Desktop is refused"; fi
 
 # 4. Back to the demo: install.sh's lines and override go, the user's stay.
 echo SCAN_INTERVAL=30 >> "$d/.env"
-if run "$d" --yes --demo --port 8100 < /dev/null && [[ ! -e $d/docker-compose.override.yml ]] \
+free=$(free_port)
+if run "$d" --yes --demo --port "$free" < /dev/null && [[ ! -e $d/docker-compose.override.yml ]] \
   && ! grep -q '^AGENT_CONTAINER=\|^AGENT_KEY=\|^COMPOSE_PROFILES=' "$d/.env" \
-  && has "$d/.env" SCAN_INTERVAL=30 && has "$d/.env" RAILDASH_PORT=8100 \
-  && grep -q 'http://127.0.0.1:8100' "$work/out"; then
+  && has "$d/.env" SCAN_INTERVAL=30 && has "$d/.env" RAILDASH_PORT="$free" \
+  && grep -q "http://127.0.0.1:$free" "$work/out"; then
   ok "--demo --port"
 else bad "--demo --port"; fi
 
@@ -173,6 +179,119 @@ if run "$d" --yes --agent not-yet < /dev/null && grep -q 'No container named not
   && ! grep -q 'No need to restart' "$work/out"; then
   ok "an agent not started yet"
 else bad "an agent not started yet"; fi
+
+# 5b. A name no container has: the running ones are listed, a near miss is
+# pointed out. --yes goes on (it can't be asked); asked, Return takes the
+# near miss and n keeps the name typed. A name near nothing just waits. A
+# sandbox is never the guess: its checks ran on the name given. An answer
+# with no newline after it counts. A line of docker ps's output that isn't
+# a container name is never the guess.
+saved_ps=$FAKE_PS
+export FAKE_RUNNING="py-agent other openshell:boxy" FAKE_PS="py-agent|python:3.12-slim|Up 1 hour|||
+other|example/other:1|Up 2 hours|||
+openshell-boxy-1|agent:local|Up 1 hour||boxy|sandbox
+"
+if run "$d" --yes --agent py-agnet < /dev/null && has "$d/.env" AGENT_CONTAINER=py-agnet \
+  && grep -q 'Containers running now: py-agent, other' "$work/out" \
+  && grep -q 'Did you mean py-agent? If so, run this again with --agent py-agent' "$work/out" \
+  && grep -q 'wait for py-agnet' "$work/out"; then
+  ok "--yes with a mistyped name: did you mean, and it goes on"
+else bad "--yes with a mistyped name: did you mean, and it goes on"; fi
+if printf '\n' | run "$d" --agent py-agnet && has "$d/.env" AGENT_CONTAINER=py-agent \
+  && grep -q 'Did you mean py-agent? \[Y/n\]' "$work/out" && grep -q 'No need to restart py-agent' "$work/out"; then
+  ok "asked: Return takes the near miss"
+else bad "asked: Return takes the near miss"; fi
+if printf 'n\n' | run "$d" --agent py-agnet && has "$d/.env" AGENT_CONTAINER=py-agnet \
+  && grep -q 'wait for py-agnet' "$work/out"; then
+  ok "asked: n keeps the name typed"
+else bad "asked: n keeps the name typed"; fi
+if run "$d" --agent py-agnet < /dev/null && has "$d/.env" AGENT_CONTAINER=py-agnet \
+  && grep -q 'No answer, so the name stays as given' "$work/out"; then
+  ok "asked with stdin at its end: the name stays, and the run goes on"
+else bad "asked with stdin at its end: the name stays, and the run goes on"; fi
+if run "$d" --yes --agent zebra < /dev/null && ! grep -q 'Did you mean' "$work/out" \
+  && grep -q 'Containers running now: py-agent, other, openshell:boxy' "$work/out" && grep -q 'wait for zebra' "$work/out"; then
+  ok "--yes with a name near nothing: listed, no guess"
+else bad "--yes with a name near nothing: listed, no guess"; fi
+if run "$d" --yes --agent openshel:boxy < /dev/null && ! grep -q 'Did you mean' "$work/out" \
+  && has "$d/.env" AGENT_CONTAINER=openshel:boxy; then
+  ok "a sandbox is not guessed"
+else bad "a sandbox is not guessed"; fi
+if printf 'y' | run "$d" --agent py-agnet && has "$d/.env" AGENT_CONTAINER=py-agent \
+  && ! grep -q 'No answer' "$work/out"; then
+  ok "asked: an answer with no newline after it counts"
+else bad "asked: an answer with no newline after it counts"; fi
+export FAKE_RUNNING="other" FAKE_PS="other|example/other:1|Up 2 hours|||
+py-agen\$|example/forged:1|Up 1 hour|||
+"
+if run "$d" --yes --agent py-agent < /dev/null && ! grep -q 'Did you mean' "$work/out" \
+  && has "$d/.env" AGENT_CONTAINER=py-agent; then
+  ok "a line that isn't a container name is not guessed"
+else bad "a line that isn't a container name is not guessed"; fi
+export FAKE_RUNNING="py-agent other openshell:boxy" FAKE_PS="py-agent|python:3.12-slim|Up 1 hour|||
+other|example/other:1|Up 2 hours|||
+openshell-boxy-1|agent:local|Up 1 hour||boxy|sandbox
+"
+# The script on stdin with the agent named and no --yes: nobody to ask, so
+# the near miss is told and the run goes on, reading no line of the script.
+: > "$FAKE_LOG"
+if setsid -w bash -s -- --dir "$d" --compose-file "$here/docker-compose.yml" --agent py-agnet \
+  < "$here/install.sh" > "$work/out" 2>&1 && has "$d/.env" AGENT_CONTAINER=py-agnet \
+  && grep -q 'Did you mean py-agent? If so' "$work/out" && has "$FAKE_LOG" "docker compose up -d --remove-orphans"; then
+  ok "piped with a mistyped --agent: told, not asked"
+else bad "piped with a mistyped --agent: told, not asked"; fi
+
+# 5c. No container running: the menu says to start the agent first.
+export FAKE_RUNNING="" FAKE_PS=""
+if printf 'n\n' | run "$d"; [[ $? == 3 ]] \
+  && grep -q "Start your agent's container first, then run this again" "$work/out" \
+  && grep -q "o) an agent in an OpenShell sandbox that isn't running yet (you'll type its exact name)" "$work/out" \
+  && grep -q "c) a container that isn't running yet (you'll type its exact name)" "$work/out"; then
+  ok "an empty list says to start the agent first"
+else bad "an empty list says to start the agent first"; fi
+
+# 5d. RailDash's port held by another program: refused before .env is
+# written or anything is started. This stack's own RailDash on it is fine,
+# and Docker on another host isn't checked from here.
+listen_on() { # listen_on PORT (0: any free one) -> $busy, $listener
+  : > "$work/busy"
+  python3 -I -c 'import socket, sys, time
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", int(sys.argv[1])))
+s.listen(1)
+print(s.getsockname()[1], flush=True)
+time.sleep(120)' "$1" > "$work/busy" &
+  listener=$!
+  for _ in $(seq 100); do [[ -s $work/busy ]] && break; sleep 0.1; done
+  [[ -s $work/busy ]] || { echo "FAIL  no listener came up on port $1"; exit 1; }
+  busy=$(cat "$work/busy")
+}
+listen_on 0
+d=$work/busy-port
+if run "$d" --yes --demo --port "$busy" < /dev/null; then bad "a port in use"
+elif grep -q "port $busy is in use; pick another with --port" "$work/out" && [[ ! -e $d/.env ]] \
+  && ! grep -q 'compose up' "$FAKE_LOG"; then ok "a port in use"
+else bad "a port in use"; fi
+kill "$listener"; wait "$listener" 2> /dev/null || true
+if run "$d" --yes --demo --port "$busy" < /dev/null && has "$d/.env" RAILDASH_PORT="$busy"; then
+  ok "the same port, free again"
+else bad "the same port, free again"; fi
+listen_on "$busy"
+if run "$d" --yes --demo < /dev/null && grep -q 'compose up' "$FAKE_LOG"; then
+  ok "this stack's own RailDash on its port"
+else bad "this stack's own RailDash on its port"; fi
+if FAKE_NO_STACK=1 run "$d" --yes --demo < /dev/null; then bad "the port held, and no RailDash of this stack"
+elif grep -q "port $busy is in use" "$work/out" && ! grep -q 'compose up' "$FAKE_LOG"; then
+  ok "the port held, and no RailDash of this stack"
+else bad "the port held, and no RailDash of this stack"; fi
+if DOCKER_HOST=tcp://elsewhere:2375 run "$work/remote-docker" --yes --demo --port "$busy" < /dev/null \
+  && has "$FAKE_LOG" "docker compose up -d --remove-orphans"; then
+  ok "Docker on another host: the port isn't checked here"
+else bad "Docker on another host: the port isn't checked here"; fi
+kill "$listener"; wait "$listener" 2> /dev/null || true
+export FAKE_RUNNING="" FAKE_PS=$saved_ps
+d=$work/three # case 6 continues in three
 
 # 6. Another copy of the stack running elsewhere; this one's own is fine.
 export FAKE_STACKS="datrail-project|/home/u/datrail-project

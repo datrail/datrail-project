@@ -137,7 +137,11 @@ It downloads the rest of DatRail the first time (RailMon's image came with
 step 1) and takes a few minutes. It puts
 its files in `~/datrail`, starts everything, and waits until the dashboard
 answers. It ends with `DatRail is running`. If it stops with a message
-instead, tell the person the message as it is.
+instead, tell the person the message as it is. If it says `No container
+named ... exists yet` and still ends with `DatRail is running`, no container
+has the name you gave and DatRail is waiting for one: check the name with
+the person (a later line may suggest one with `Did you mean`), and run it
+again with the right one.
 
 ## Step 4: Check it works, and tell the person
 
