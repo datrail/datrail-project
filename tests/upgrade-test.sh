@@ -6,13 +6,16 @@
 # Docker Desktop's default; tests/install-sh-test.sh covers the same cleanup
 # with a stand-in docker.
 #
-# The older file (UPGRADE_FROM, default e7b64d6) pins RailMon 0.1.0-m18 and
-# RailDash 0.2.0-rc.19, so one upgrade checks both ways the cleanup goes:
-# RailMon's old image is another image and is removed, and RailDash's old
-# name is the image the new file runs by digest and is left alone.
+# Each component goes one of the cleanup's two ways, read from the two files'
+# pins: a new release's old image is removed, under every name, and said so;
+# an unchanged tag names the image the new file runs by digest, which is left
+# alone and not mentioned. The default older file, e7b64d6, pins RailMon
+# 0.1.0-m18 and RailDash 0.2.0-rc.19, so against master's m20 and rc.19
+# pins one upgrade goes both ways; the job stays meaningful as pins move.
 #
-# UPGRADE_TO is the commit to upgrade to (default: this checkout's HEAD); it
-# has to be on GitHub, since install.sh downloads the file it names.
+# UPGRADE_FROM is the older commit, whose file pins by tag alone. UPGRADE_TO
+# is the commit to upgrade to (default: this checkout's HEAD). Both have to
+# be on GitHub, since install.sh downloads the file each names.
 # EVIDENCE_DIR receives both runs' output and the images before and after.
 set -euo pipefail
 
@@ -36,20 +39,24 @@ cleanup() {
 trap cleanup EXIT
 
 docker info -f '{{.DriverStatus}}' > "$evidence/store.txt"
-old=$(pins "$from") new=$(pins "$to")
+old=$(pins "$from")
+new=$(pins "$to")
 printf '%s\n' "$old" > "$evidence/pins-from.txt"
 printf '%s\n' "$new" > "$evidence/pins-to.txt"
-old_railmon=$(grep '/railmon:' <<< "$old") old_raildash=$(grep '/raildash:' <<< "$old")
-new_railmon=$(grep '/railmon:' <<< "$new") new_raildash=$(grep '/raildash:' <<< "$new")
-[[ $old_railmon != *@sha256:* && $old_raildash != *@sha256:* ]] || fail "$from's file should pin by tag alone: $old"
-[[ $new_railmon == *@sha256:* && $new_raildash == *@sha256:* ]] || fail "$to's file should pin by digest: $new"
-[[ ${new_raildash%@*} == "$old_raildash" ]] || fail "RailDash should keep its tag across the upgrade: $old_raildash -> $new_raildash"
-[[ ${new_railmon%@*} != "$old_railmon" ]] || fail "RailMon should change release across the upgrade: $old_railmon -> $new_railmon"
+declare -A old_pin new_pin old_id
+for component in railmon raildash; do
+  old_pin[$component]=$(grep "/$component:" <<< "$old") || fail "$from's file doesn't pin $component"
+  new_pin[$component]=$(grep "/$component:" <<< "$new") || fail "$to's file doesn't pin $component"
+  [[ ${old_pin[$component]} != *@sha256:* ]] || fail "$from's file should pin $component by tag alone: ${old_pin[$component]}"
+  [[ ${new_pin[$component]} == *@sha256:* ]] || fail "$to's file should pin $component by digest: ${new_pin[$component]}"
+done
 
 bash "$here/install.sh" --dir "$dir" --ref "$from" --demo --yes 2>&1 | tee "$evidence/install-from.log"
 images > "$evidence/images-from.txt"
-docker image inspect "$old_railmon" > /dev/null || fail "the first install didn't pull $old_railmon"
-old_railmon_id=$(docker image inspect -f '{{.Id}}' "$old_railmon")
+for component in railmon raildash; do
+  old_id[$component]=$(docker image inspect -f '{{.Id}}' "${old_pin[$component]}") \
+    || fail "the first install didn't pull ${old_pin[$component]}"
+done
 
 bash "$here/install.sh" --dir "$dir" --ref "$to" --demo --yes 2>&1 | tee "$evidence/install-to.log"
 images > "$evidence/images-to.txt"
@@ -57,22 +64,33 @@ images > "$evidence/images-to.txt"
 # What the cleanup said, one line each: removed, failed, kept or left.
 said=$(grep "^Removed the previous release's images:\|^Couldn't remove\|^Keeping \|^Left on disk" "$evidence/install-to.log" || :)
 printf '%s\n' "$said" > "$evidence/cleanup-said.txt"
-# RailMon's old release: gone, under every name, and said so.
-grep "^Removed the previous release's images:" <<< "$said" | tr ' ' '\n' | grep -qxF "$old_railmon" \
-  || fail "install.sh didn't say it removed $old_railmon: $said"
-! docker image inspect "$old_railmon" > /dev/null 2>&1 || fail "$old_railmon is still on disk"
-! docker image inspect "$old_railmon_id" > /dev/null 2>&1 || fail "$old_railmon's image ($old_railmon_id) is still on disk under another name"
-# RailDash's old name is the image the stack runs: kept, and not reported.
-docker image inspect "$new_raildash" > /dev/null || fail "$new_raildash isn't on disk"
-docker image inspect "$old_raildash" > /dev/null || fail "$old_raildash was removed, but it is the image the stack runs"
-! grep -q "raildash" <<< "$said" || fail "the cleanup named RailDash's image, which the stack runs: $said"
+removed=$(grep "^Removed the previous release's images:" <<< "$said" | tr ' ' '\n' || :)
 ! grep -q "^Couldn't remove\|^Keeping ghcr" <<< "$said" || fail "the cleanup failed on or kept a DatRail image: $said"
+ways=()
+for component in railmon raildash; do
+  was=${old_pin[$component]} now=${new_pin[$component]}
+  docker image inspect "$now" > /dev/null || fail "$now isn't on disk"
+  if [[ ${now%@*} == "$was" ]]; then
+    # The same tag: the image the stack runs, kept and not reported.
+    docker image inspect "$was" > /dev/null || fail "$was was removed, but it is the image the stack runs"
+    ! grep -q "/$component:" <<< "$said" || fail "the cleanup named $component's image, which the stack runs: $said"
+    ways+=("$component kept")
+  else
+    # A new release: the old image gone, under every name, and said so.
+    grep -qxF "$was" <<< "$removed" || fail "install.sh didn't say it removed $was: $said"
+    ! docker image inspect "$was" > /dev/null 2>&1 || fail "$was is still on disk"
+    ! docker image inspect "${old_id[$component]}" > /dev/null 2>&1 \
+      || fail "$was's image (${old_id[$component]}) is still on disk under another name"
+    ways+=("$component removed")
+  fi
+done
 # The stack runs the new pins.
 for service in railmon-scan raildash; do
+  component=${service%-scan}
   id=$(cd "$dir" && docker compose ps -q "$service")
   [[ -n $id ]] || fail "$service isn't running after the upgrade"
   ran=$(docker inspect -f '{{.Image}}' "$id")
-  want=$(docker image inspect -f '{{.Id}}' "$([[ $service == raildash ]] && echo "$new_raildash" || echo "$new_railmon")")
+  want=$(docker image inspect -f '{{.Id}}' "${new_pin[$component]}")
   [[ $ran == "$want" ]] || fail "$service runs $ran, not the new pin's $want"
 done
-echo "ok: upgrade $from -> $to on the store: $(tr -d '\n' < "$evidence/store.txt")"
+echo "ok: upgrade $from -> $to (${ways[*]}) on the store: $(tr -d '\n' < "$evidence/store.txt")"
