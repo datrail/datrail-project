@@ -205,6 +205,42 @@ jobs:
           path: ${{ runner.temp }}/stack
           if-no-files-found: error
 
+  # install.sh's upgrade, as a user re-running it gets it (DR-302): an install
+  # from an older file pinning by tag, then from this commit's digest pins,
+  # on the runner's image store and on the containerd store Docker Desktop
+  # uses. install.sh downloads the file, so the commit is the PR's head.
+  upgrade:
+    if: inputs.railmon_image == '' && inputs.raildash_image == ''
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        store: [runner, containerd]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Use the containerd image store, as Docker Desktop does
+        if: matrix.store == 'containerd'
+        run: |
+          conf=$(sudo cat /etc/docker/daemon.json 2>/dev/null || echo '{}')
+          jq '.features["containerd-snapshotter"] = true' <<<"$conf" | sudo tee /etc/docker/daemon.json
+          sudo systemctl restart docker
+          docker info -f '{{.DriverStatus}}' | tee /dev/stderr | grep -q 'io.containerd.snapshotter'
+      - name: Upgrade with install.sh from tag pins to digest pins
+        env:
+          EVIDENCE_DIR: ${{ runner.temp }}/upgrade
+          UPGRADE_TO: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: bash tests/upgrade-test.sh
+      - name: Preserve the upgrade's output
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: upgrade-${{ matrix.store }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/upgrade
+          if-no-files-found: error
+
   # install.sh's questions and choices with a stand-in docker, gcp-vm.sh ssh
   # with a stand-in gcloud, and shellcheck over both: seconds, no stack.
   install-script:
@@ -215,7 +251,7 @@ jobs:
         with:
           persist-credentials: false
       - name: shellcheck
-        run: shellcheck install.sh tests/install-sh-test.sh gcp-vm.sh tests/gcp-vm-test.sh
+        run: shellcheck install.sh tests/install-sh-test.sh tests/upgrade-test.sh gcp-vm.sh tests/gcp-vm-test.sh
       - name: install.sh's choices
         run: bash tests/install-sh-test.sh
       - name: gcp-vm.sh ssh
