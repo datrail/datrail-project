@@ -133,8 +133,12 @@ services:
     volumes:
       # Read-only, for RailDash's token file only.
       - raildash-data:/raildash:ro
+      # The destinations summary: each host the agent sent requests to, with
+      # counts and no paths, which railmon-scan reads as observed_destinations.
+      - collect-data:/collect
     environment:
       DOCKER_HOST: tcp://docker-proxy:2375
+      RAIL_COLLECT_SUMMARY_FILE: /collect/destinations.json
       # Sent with every capture, which marks it as this collector's rather
       # than anyone's who can reach the webhook, and with a heartbeat while
       # a tap is attached, so RailDash can tell a quiet agent from a stopped
@@ -222,6 +226,9 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - listen-data:/listen:ro
       - files-data:/files:ro
+      # railmon-collect's destinations summary (DR-296): observed_destinations
+      # and its window. Not there yet, it reads as BLIND.
+      - collect-data:/collect:ro
       # What openshell-collector last read of the sandbox's policy, when it
       # runs (DR-266); empty otherwise, and the allow-list stays unread.
       - openshell-data:/openshell:ro
@@ -234,6 +241,7 @@ services:
       SCAN_INTERVAL: ${SCAN_INTERVAL:-60}
       RAIL_LISTEN_FILE: /listen/listen.jsonl
       RAIL_FILES_FILE: /files/files.jsonl
+      RAIL_OBSERVED_FILE: /collect/destinations.json
       RAIL_RAILDASH_URL: http://raildash:8000
       # Names this machine in every evidence bundle (the bundle requires
       # one). Set it to the value your other DatRail components report, if
@@ -427,6 +435,7 @@ volumes:
   raildash-data:
   listen-data:
   files-data:
+  collect-data:
   openshell-data:
 
 networks:
