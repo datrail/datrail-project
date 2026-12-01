@@ -18,6 +18,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -160,6 +162,7 @@ def main() -> int:
 
     # ---- the turns go on, and nothing moves -------------------------------
     newest_before = max((r["id"] for r in marked("tool")), default=0)
+    watch_started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     deadline = time.monotonic() + args.watch
     fresh_asps = 0
     while time.monotonic() < deadline:
@@ -181,11 +184,29 @@ def main() -> int:
     if turns < 1:
         sys.exit(f"FAIL: no new tool-call reply was captured in {args.watch:.0f}s: the agent "
                  "stopped, or the collector did")
+    resent = 0
     if fresh_asps < 1:
-        sys.exit(f"FAIL: no new ASP arrived in {args.watch:.0f}s of the agent's turns: "
-                 "the scanner stopped delivering")
+        # An agent doing only its usual turns can give the same evidence at
+        # every scan; RailDash then answers the delivery as a duplicate of an
+        # ASP it already has, and no new ASP appears. The scanner is still
+        # delivering if its log shows such a resend in the window, of an ASP
+        # of this agent that reads ALIGNED.
+        logs = subprocess.run(["docker", "compose", "logs", "--no-color", "--since", watch_started,
+                               "railmon-scan"], capture_output=True, text=True).stdout
+        for asp in set(re.findall(r"delivered evidence bundle to raildash: HTTP 202 duplicate "
+                                  r"id=(asp-[0-9a-f-]+)", logs)) & seen:
+            state = api(base, f"/api/asps/{asp}/state")
+            if state.get("state") != "ALIGNED":
+                print(json.dumps(state, indent=1)[:20000])
+                sys.exit(f"FAIL: the scanner resent {asp}, which is {state.get('state')}, "
+                         "expected ALIGNED")
+            resent += 1
+    if fresh_asps < 1 and resent < 1:
+        sys.exit(f"FAIL: no new ASP arrived in {args.watch:.0f}s of the agent's turns, and "
+                 "the scanner resent none: the scanner stopped delivering")
     print(f"ok:   {args.watch:.0f}s more of the agent's turns ({turns}+ captured tool-call "
-          f"replies, {fresh_asps} new ASP(s)): every ASP ALIGNED, the guardrail Held")
+          f"replies, {fresh_asps} new ASP(s), {resent} unchanged resend(s)): every ASP ALIGNED, "
+          "the guardrail Held")
     return 0
 
 

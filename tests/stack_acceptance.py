@@ -377,6 +377,20 @@ def main() -> int:
           f"{sum(1 for f in opened if f.get('write'))} written, "
           f"{sum(1 for f in opened if f.get('exec'))} run")
 
+    # railmon-collect's destinations summary reaches the scan (DR-296): the
+    # demo agent's TLS calls are observed_destinations, ANSWERED with the
+    # summary's window, rather than BLIND.
+    def destinations() -> dict | None:
+        asps = demo_asps()
+        if not asps:
+            return None
+        attribute = api(base, f"/api/asps/{asps[0]['asp_id']}/bundle", token)["attributes"].get(
+            "observed_destinations") or {}
+        return attribute if attribute.get("status") == "ANSWERED" and attribute.get("value") else None
+
+    observed = wait_for("observed_destinations ANSWERED from railmon-collect's summary", destinations, 180)
+    print(f"ok:   observed_destinations is ANSWERED: {json.dumps(observed.get('value'))[:300]}")
+
     version = api(base, f"/api/asps/{baseline}/lock", token, {"version": f"ci-{time.time_ns()}"})
     api(base, f"/api/alignments/{version['alignment_version_id']}/switch", token, {})
     asps = demo_asps()

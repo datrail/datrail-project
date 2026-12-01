@@ -192,8 +192,9 @@ cd ~/datrail && COMPOSE_PROFILES=openshell docker compose down -v --remove-orpha
 It stops and removes the containers the current `docker-compose.yml`
 declares, the OpenShell collector among them if it ran (that is what the
 profile is for) and any container only an older `docker-compose.yml`
-declared; the four volumes the current file declares (RailDash's database
-and token, the two sensors' state and the collector's); the images it ran;
+declared; the five volumes the current file declares (RailDash's database
+and token, the three sensors' state and the OpenShell collector's); the
+images it ran;
 and then the whole directory. The `&&` stops the command at the first
 failure, so the directory stays if the stack could not be removed. For a clone, run `make clean` ([Stop and
 reset](#stop-and-reset)) and delete the clone. `install.sh`'s closing
@@ -462,14 +463,14 @@ recreated sandbox.
 ## Images
 
 Each component runs a fixed published tag from `ghcr.io/datrail`, pinned in
-`docker-compose.yml` by its digest too (`0.1.0-m20@sha256:…`), so the image
+`docker-compose.yml` by its digest too (`0.1.0-m21@sha256:…`), so the image
 that runs is the one this file names even if a tag were moved. RailMon and
 RailDash carry their own tags:
 
 | Component | Image |
 | --- | --- |
-| RailMon | `ghcr.io/datrail/railmon:0.1.0-m20` |
-| RailDash | `ghcr.io/datrail/raildash:0.2.0-rc.19` |
+| RailMon | `ghcr.io/datrail/railmon:0.1.0-m21` |
+| RailDash | `ghcr.io/datrail/raildash:0.2.0-rc.20` |
 
 `docker compose up -d` pulls them the first time. A newer version of this
 file pins newer tags; `git pull` (or download the file again) and run
@@ -575,7 +576,7 @@ All are optional.
 | `RAILDASH_ALLOWED_HOSTS` | unset | Names RailDash answers to besides `localhost` (and names under it), `raildash` and IP addresses, comma-separated, e.g. `host.docker.internal` for a RailMon in a container on Docker Desktop. A request whose `Host` names anything else gets 400, so a web page can't reach RailDash by pointing its own name at this machine. `*` turns the check off. |
 | `RAILDASH_BODY_KINDS` | on | Whether the Data Guardrail tells a real upload (a file, a large or unknown body) from a POST that only passes a few parameters, such as a search query. `off` reads every request body as an upload. |
 | `RAILDASH_TOKEN` | unset | RailDash's local write token, if you want to choose it (see below): at least 16 characters of `A-Z a-z 0-9 - _ . ~ + / =`, or RailDash does not start. |
-| `RAILMON_IMAGE`, `RAILDASH_IMAGE` | `ghcr.io/datrail/railmon:0.1.0-m20`, `ghcr.io/datrail/raildash:0.2.0-rc.19` | The image each component runs; the defaults are pinned by their digests too (see [Images](#images)). |
+| `RAILMON_IMAGE`, `RAILDASH_IMAGE` | `ghcr.io/datrail/railmon:0.1.0-m21`, `ghcr.io/datrail/raildash:0.2.0-rc.20` | The image each component runs; the defaults are pinned by their digests too (see [Images](#images)). |
 | `RAILMON_SRC`, `RAILDASH_SRC` | the GitHub repositories | Where to build each image from, when you build (see [Build from source](#build-from-source)). |
 | `DEMO_INTERVAL` | `30` | Seconds between the demo agent's calls. |
 | `OPENSHELL_CONFIG_DIR` | `$HOME/.config/openshell` | The OpenShell CLI's configuration, which the opt-in `openshell-collector` mounts read-only (see [An agent in an OpenShell sandbox](#an-agent-in-an-openshell-sandbox)). |
@@ -760,7 +761,11 @@ process rather than the thread that opened it. Pack 17 (22 November 2026)
 changes only what a GKE pod scan reads. Pack 18 (26 November 2026) also
 reads Python's or Node's version from the interpreter the agent's process
 runs, when its image sets no `PYTHON_VERSION` or `NODE_VERSION`, so
-`framework_identity` can gain a value for your own agent. Check the
+`framework_identity` can gain a value for your own agent. Pack 19
+(1 December 2026) reads `observed_destinations` from `railmon-collect`'s
+destinations summary, where it was `BLIND`; no longer reads the agent's own
+restart, a reboot or a recreate as drift; and spells a destination's host
+without one trailing dot. Check the
 newest ASP's evidence and lock it as the new baseline; it happens once per
 upgrade.
 

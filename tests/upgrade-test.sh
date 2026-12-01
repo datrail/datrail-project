@@ -10,8 +10,8 @@
 # pins: a new release's old image is removed, under every name, and said so;
 # an unchanged tag names the image the new file runs by digest, which is left
 # alone and not mentioned. The default older file, e7b64d6, pins RailMon
-# 0.1.0-m18 and RailDash 0.2.0-rc.19, so against master's m20 and rc.19
-# pins one upgrade goes both ways; the job stays meaningful as pins move.
+# 0.1.0-m18 and RailDash 0.2.0-rc.19; against m21 and rc.20 both are new
+# releases, and the job stays meaningful as pins move.
 #
 # UPGRADE_FROM is the older commit, whose file pins by tag alone. UPGRADE_TO
 # is the commit to upgrade to (default: this checkout's HEAD). Both have to
@@ -27,7 +27,9 @@ dir=$(mktemp -d)
 mkdir -p "$evidence"
 
 fail() { echo "::error::$1" >&2; exit 1; }
-images() { docker image ls --digests --format '{{.Repository}}:{{.Tag}} {{.Digest}} {{.ID}}' | grep '^ghcr\.io/datrail/' | sort; }
+# For the evidence only. An image pulled by digest alone has no tag, and
+# `docker image ls` may leave it out, so an empty list isn't a failure.
+images() { docker image ls --digests --format '{{.Repository}}:{{.Tag}} {{.Digest}} {{.ID}}' | { grep '^ghcr\.io/datrail/' || :; } | sort; }
 pins() { # pins REF: the DatRail images that ref's docker-compose.yml names
   curl -fsSL "https://raw.githubusercontent.com/datrail/datrail-project/$1/docker-compose.yml" -o "$evidence/compose-$1.yml"
   docker compose -f "$evidence/compose-$1.yml" config --images | grep '^ghcr\.io/datrail/' | sort -u

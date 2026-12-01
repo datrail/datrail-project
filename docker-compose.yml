@@ -11,7 +11,8 @@
 #   raildash        the dashboard, on 127.0.0.1:8000 only
 #   railmon-collect captures the agent's TLS traffic (eBPF) and posts each
 #                   request/response pair to RailDash's webhook as it happens,
-#                   with RailDash's token and a heartbeat while it is attached
+#                   with RailDash's token and a heartbeat while it is attached,
+#                   and keeps a summary of the hosts it reached, with counts
 #   railmon-listen  records every socket the agent opens to accept traffic
 #   railmon-files   records every file the agent opens to read, write or run
 #   railmon-scan    scans the agent every SCAN_INTERVAL seconds and posts the
@@ -61,7 +62,7 @@
 # Compose builds services in parallel, and on Docker Desktop's containerd
 # image store a second build of the same image name fails.
 x-railmon: &railmon
-  image: ${RAILMON_IMAGE:-ghcr.io/datrail/railmon:0.1.0-m20@sha256:c64fc8f9d11b9c7c77f7dc2b028a0cab33ab1b6276bafa9b14c4bdc572bf15f0}
+  image: ${RAILMON_IMAGE:-ghcr.io/datrail/railmon:0.1.0-m21@sha256:930c6dc8c15a21fa2f9c29536ad14e8366c96227db8593fb579ea6c85059d358}
   restart: unless-stopped
 
 # The three sensors: the capabilities their eBPF probes need instead of
@@ -83,7 +84,7 @@ x-sensor: &sensor
 
 services:
   raildash:
-    image: ${RAILDASH_IMAGE:-ghcr.io/datrail/raildash:0.2.0-rc.19@sha256:8d04db6cd022e83207d699e9e85ca397e511203979bf9b3c6eb8c27d3754d685}
+    image: ${RAILDASH_IMAGE:-ghcr.io/datrail/raildash:0.2.0-rc.20@sha256:9198c04fc693598eb9e1dc6f83752c890e89f6fb91ce67a330902ecc29c902f6}
     build:
       context: ${RAILDASH_SRC:-https://github.com/datrail/raildash.git}
     restart: unless-stopped
@@ -133,8 +134,12 @@ services:
     volumes:
       # Read-only, for RailDash's token file only.
       - raildash-data:/raildash:ro
+      # The destinations summary: each host the agent sent requests to, with
+      # counts and no paths, which railmon-scan reads as observed_destinations.
+      - collect-data:/collect
     environment:
       DOCKER_HOST: tcp://docker-proxy:2375
+      RAIL_COLLECT_SUMMARY_FILE: /collect/destinations.json
       # Sent with every capture, which marks it as this collector's rather
       # than anyone's who can reach the webhook, and with a heartbeat while
       # a tap is attached, so RailDash can tell a quiet agent from a stopped
@@ -210,7 +215,7 @@ services:
     pid: host
     cap_add: [SYS_PTRACE]
     # It still mounts the Docker socket itself rather than docker-proxy,
-    # though the pinned RailMon (rule pack 18) only inspects. Until the scan
+    # though the pinned RailMon (rule pack 19) only inspects. Until the scan
     # moves behind the proxy, this socket is root-equivalent on the host too.
     # /.rail, where it writes each bundle, is in memory: it starts empty
     # after a restart, as it already did after a recreate.
@@ -222,6 +227,9 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - listen-data:/listen:ro
       - files-data:/files:ro
+      # railmon-collect's destinations summary (DR-296): observed_destinations
+      # and its window. Not there yet, it reads as BLIND.
+      - collect-data:/collect:ro
       # What openshell-collector last read of the sandbox's policy, when it
       # runs (DR-266); empty otherwise, and the allow-list stays unread.
       - openshell-data:/openshell:ro
@@ -234,6 +242,7 @@ services:
       SCAN_INTERVAL: ${SCAN_INTERVAL:-60}
       RAIL_LISTEN_FILE: /listen/listen.jsonl
       RAIL_FILES_FILE: /files/files.jsonl
+      RAIL_OBSERVED_FILE: /collect/destinations.json
       RAIL_RAILDASH_URL: http://raildash:8000
       # Names this machine in every evidence bundle (the bundle requires
       # one). Set it to the value your other DatRail components report, if
@@ -427,6 +436,7 @@ volumes:
   raildash-data:
   listen-data:
   files-data:
+  collect-data:
   openshell-data:
 
 networks:
