@@ -27,7 +27,9 @@ dir=$(mktemp -d)
 mkdir -p "$evidence"
 
 fail() { echo "::error::$1" >&2; exit 1; }
-images() { docker image ls --digests --format '{{.Repository}}:{{.Tag}} {{.Digest}} {{.ID}}' | grep '^ghcr\.io/datrail/' | sort; }
+# For the evidence only. An image pulled by digest alone has no tag, and
+# `docker image ls` may leave it out, so an empty list isn't a failure.
+images() { docker image ls --digests --format '{{.Repository}}:{{.Tag}} {{.Digest}} {{.ID}}' | { grep '^ghcr\.io/datrail/' || :; } | sort; }
 pins() { # pins REF: the DatRail images that ref's docker-compose.yml names
   curl -fsSL "https://raw.githubusercontent.com/datrail/datrail-project/$1/docker-compose.yml" -o "$evidence/compose-$1.yml"
   docker compose -f "$evidence/compose-$1.yml" config --images | grep '^ghcr\.io/datrail/' | sort -u
