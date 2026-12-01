@@ -11,7 +11,8 @@
 #   raildash        the dashboard, on 127.0.0.1:8000 only
 #   railmon-collect captures the agent's TLS traffic (eBPF) and posts each
 #                   request/response pair to RailDash's webhook as it happens,
-#                   with RailDash's token and a heartbeat while it is attached
+#                   with RailDash's token and a heartbeat while it is attached,
+#                   and keeps a summary of the hosts it reached, with counts
 #   railmon-listen  records every socket the agent opens to accept traffic
 #   railmon-files   records every file the agent opens to read, write or run
 #   railmon-scan    scans the agent every SCAN_INTERVAL seconds and posts the
