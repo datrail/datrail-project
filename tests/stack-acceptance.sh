@@ -536,6 +536,40 @@ if [[ ${STACK_REBOOT:-} == 1 ]]; then
     || { echo "railmon-scan delivered nothing within 240 s of starting again" >&2; exit 1; }
   echo "ok    after a Docker restart, which starts the stack as a reboot does, railmon-scan delivers with no failed delivery$(grep -q "isn't up yet" "$reboot_log" && echo ' (it waited for RailDash)')" \
     | tee -a "$EVIDENCE_DIR/acceptance.txt"
+
+  # DR-320: the restart is the agent's own as well as the probes', so an
+  # unchanged agent's window lists stay ANSWERED (pack 18 read them PARTIAL,
+  # "restarted N times", which RailDash showed as drift). The first scans
+  # after the restart can still read the probes' previous start, so this
+  # reads the bundle after the third delivery since the restart.
+  for _ in $(seq 48); do
+    docker logs --since "$started" "$scan_id" > "$reboot_log" 2>&1
+    (( $(grep -c 'delivered evidence bundle' "$reboot_log") >= 3 )) && break
+    sleep 5
+  done
+  (( $(grep -c 'delivered evidence bundle' "$reboot_log") >= 3 )) \
+    || { echo "railmon-scan delivered fewer than 3 bundles within 240 s of starting again" >&2; exit 1; }
+  "${compose[@]}" exec -T railmon-scan python3 - <<'PY' | tee -a "$EVIDENCE_DIR/acceptance.txt"
+import json, sys
+attributes = json.load(open("/.rail/railmon/evidence-bundle.json"))["attributes"]
+bad, other = [], []
+for name in ("observed_listeners", "observed_ingress_peers", "observed_file_access"):
+    attribute = attributes.get(name) or {}
+    notes = " ".join(str(attribute.get(key) or "") for key in ("note", "reason")).strip()
+    if "restarted" in notes:
+        bad.append(f"{name} {attribute.get('status')} ({notes})")
+    elif attribute.get("status") != "ANSWERED":
+        # Not this check's subject: a loss the probe really had, such as
+        # AgentSight's AGG_MAP_OVERFLOW race (eunomia-bpf/agentsight#289).
+        other.append(f"{name} {attribute.get('status')} ({notes or 'no note'})")
+if bad:
+    sys.exit("FAIL  after the Docker restart the scan counts the agent's own restart as a probe "
+             "restart, which reads as drift on an unchanged agent: " + "; ".join(bad))
+for line in other:
+    print(f"      not from the restart: {line}")
+print("ok    after the Docker restart, no window list counts the restart as a probe restart, "
+      "so an unchanged agent doesn't read as drift")
+PY
 fi
 
 if [[ $mode == own-agent || $mode == existing-agent ]]; then
