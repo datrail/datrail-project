@@ -146,6 +146,7 @@ services:
       RAIL_COLLECT_SUMMARY_FILE: /collect/destinations.json
       RAIL_FILE_CONTENT: ${RAIL_FILE_CONTENT:-on}
       RAIL_FILE_CONTENT_DIR: /content
+      RAIL_CENTER_URL: ${RAIL_CENTER_URL:-}
       # Sent with every capture, which marks it as this collector's rather
       # than anyone's who can reach the webhook, and with a heartbeat while
       # a tap is attached, so RailDash can tell a quiet agent from a stopped
@@ -164,6 +165,7 @@ services:
       - >-
         until [ -s "$$RAIL_RAILDASH_TOKEN_FILE" ]; do sleep 1; done;
         if [ -n "$$COLLECT_TARGET" ]; then unset RAIL_COLLECT_CONTAINER; fi;
+        if [ -n "$$RAIL_CENTER_URL" ]; then export RAIL_FILE_CONTENT=off; fi;
         exec railmon collect --mode http
         --webhook http://raildash:8000/webhook/http-interactions
         $$COLLECT_TARGET
@@ -212,7 +214,12 @@ services:
       RAIL_FILES_FILE: /files/files.jsonl
       RAIL_FILE_CONTENT: ${RAIL_FILE_CONTENT:-on}
       RAIL_FILE_CONTENT_DIR: /content
-    command: ["files"]
+      RAIL_CENTER_URL: ${RAIL_CENTER_URL:-}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        if [ -n "$$RAIL_CENTER_URL" ]; then export RAIL_FILE_CONTENT=off; fi;
+        exec railmon files
     depends_on:
       docker-proxy:
         condition: service_started
@@ -280,7 +287,8 @@ services:
         export RAIL_RAILDASH_TOKEN
         set --
         # A bundle sent to Rail Center carries no served fields until Rail
-        # Center's bundle schema takes them (DR-337), so the read is off then.
+        # Center's bundle schema takes them (DR-337), so the read is off then,
+        # here as in railmon-collect and railmon-files.
         if [ -n "$$RAIL_CENTER_URL" ]; then set -- --register; export RAIL_FILE_CONTENT=off; fi
         # For AGENT_CONTAINER=openshell:<sandbox>, RailMon names the agent
         # after the sandbox itself unless AGENT_KEY says otherwise.

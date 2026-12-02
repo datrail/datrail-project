@@ -192,8 +192,9 @@ cd ~/datrail && COMPOSE_PROFILES=openshell docker compose down -v --remove-orpha
 It stops and removes the containers the current `docker-compose.yml`
 declares, the OpenShell collector among them if it ran (that is what the
 profile is for) and any container only an older `docker-compose.yml`
-declared; the five volumes the current file declares (RailDash's database
-and token, the three sensors' state and the OpenShell collector's); the
+declared; the six volumes the current file declares (RailDash's database
+and token, the three sensors' state, the file-content state `railmon-collect`
+and `railmon-files` share, and the OpenShell collector's); the
 images it ran;
 and then the whole directory. The `&&` stops the command at the first
 failure, so the directory stays if the stack could not be removed. For a clone, run `make clean` ([Stop and
