@@ -137,9 +137,15 @@ services:
       # The destinations summary: each host the agent sent requests to, with
       # counts and no paths, which railmon-scan reads as observed_destinations.
       - collect-data:/collect
+      # RAIL_FILE_CONTENT's state (DR-337), shared with railmon-files: an
+      # install key and a keyed digest of each value the agent was served,
+      # never a value.
+      - content-data:/content
     environment:
       DOCKER_HOST: tcp://docker-proxy:2375
       RAIL_COLLECT_SUMMARY_FILE: /collect/destinations.json
+      RAIL_FILE_CONTENT: ${RAIL_FILE_CONTENT:-on}
+      RAIL_FILE_CONTENT_DIR: /content
       # Sent with every capture, which marks it as this collector's rather
       # than anyone's who can reach the webhook, and with a heartbeat while
       # a tap is attached, so RailDash can tell a quiet agent from a stopped
@@ -193,14 +199,19 @@ services:
     # The same as railmon-listen, recording file opens from the same probe: it
     # follows the agent's container through restarts and appends one line
     # the first time each of its processes opens a file for reading, writing
-    # or running. Paths and access only, never file contents.
+    # or running. With RAIL_FILE_CONTENT on it also reads each file the agent
+    # writes, through the agent's root, and keeps only which served fields
+    # it holds (DR-337); the content is dropped after the match.
     volumes:
       - files-data:/files
+      - content-data:/content
       - /sys/kernel/tracing:/sys/kernel/tracing:ro
     environment:
       DOCKER_HOST: tcp://docker-proxy:2375
       RAIL_FILES_CONTAINER: ${AGENT_CONTAINER:-datrail-demo-agent}
       RAIL_FILES_FILE: /files/files.jsonl
+      RAIL_FILE_CONTENT: ${RAIL_FILE_CONTENT:-on}
+      RAIL_FILE_CONTENT_DIR: /content
     command: ["files"]
     depends_on:
       docker-proxy:
@@ -230,6 +241,8 @@ services:
       # railmon-collect's destinations summary (DR-296): observed_destinations
       # and its window. Not there yet, it reads as BLIND.
       - collect-data:/collect:ro
+      # railmon-files' results: which served fields each written file holds.
+      - content-data:/content:ro
       # What openshell-collector last read of the sandbox's policy, when it
       # runs (DR-266); empty otherwise, and the allow-list stays unread.
       - openshell-data:/openshell:ro
@@ -243,6 +256,8 @@ services:
       RAIL_LISTEN_FILE: /listen/listen.jsonl
       RAIL_FILES_FILE: /files/files.jsonl
       RAIL_OBSERVED_FILE: /collect/destinations.json
+      RAIL_FILE_CONTENT: ${RAIL_FILE_CONTENT:-on}
+      RAIL_FILE_CONTENT_DIR: /content
       RAIL_RAILDASH_URL: http://raildash:8000
       # Names this machine in every evidence bundle (the bundle requires
       # one). Set it to the value your other DatRail components report, if
@@ -264,7 +279,9 @@ services:
         RAIL_RAILDASH_TOKEN=$$(cat "$$token_file")
         export RAIL_RAILDASH_TOKEN
         set --
-        if [ -n "$$RAIL_CENTER_URL" ]; then set -- --register; fi
+        # A bundle sent to Rail Center carries no served fields until Rail
+        # Center's bundle schema takes them (DR-337), so the read is off then.
+        if [ -n "$$RAIL_CENTER_URL" ]; then set -- --register; export RAIL_FILE_CONTENT=off; fi
         # For AGENT_CONTAINER=openshell:<sandbox>, RailMon names the agent
         # after the sandbox itself unless AGENT_KEY says otherwise.
         key=$${AGENT_KEY:-$$AGENT_CONTAINER}
@@ -437,6 +454,7 @@ volumes:
   listen-data:
   files-data:
   collect-data:
+  content-data:
   openshell-data:
 
 networks:
