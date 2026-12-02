@@ -111,7 +111,7 @@ Both print 200. RailDash keeps only a keyed hash of the session and the account,
 
 ### A2. Lock the baseline (30 s)
 
-Once the second ASP is in, click **Lock this as your alignment baseline** on the newest one. Status becomes **ALIGNED · v1.0 (active)**.
+Once the second ASP is in, click **Lock this as your alignment baseline** on the newest one. Status becomes **ALIGNED · v1.0 (active)**. With A1b done, wait for an ASP made after its calls (the next scan, `SCAN_INTERVAL`) and lock that one, so the baseline holds them.
 
 ### A3. Drift (1 minute)
 
