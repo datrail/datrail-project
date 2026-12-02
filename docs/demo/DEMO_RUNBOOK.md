@@ -61,6 +61,54 @@ Seven services Up, raildash `(healthy)`. Open http://127.0.0.1:8000 .
 
 Say: this is the agent's security check-up, one per minute; nothing new is stored when nothing changed.
 
+### A1b. Optional: import an API spec (before the lock, 1 minute)
+
+This step and A5b show what an imported API spec adds: a call the spec doesn't define, a write to a field the spec marks read-only, and a session reaching a second customer. They need RailDash v0.2.0-rc.21 or later. Do this step before A2, so the baseline holds the agent's normal calls to the host.
+
+Import a spec for `support.example`, a support desk, into RailDash. Run this from `~/datrail-project`:
+
+```bash
+docker compose exec -T raildash python3 - <<'PY'
+import json, urllib.request
+session = [{"session": []}]
+spec = {
+  "openapi": "3.0.3", "info": {"title": "Support desk", "version": "1"},
+  "servers": [{"url": "https://support.example"}],
+  "components": {"securitySchemes": {"session": {"type": "apiKey", "in": "header", "name": "X-Session"}}},
+  "security": session,
+  "paths": {
+    "/v1/profiles/{ref}": {"post": {"operationId": "updateProfile", "responses": {"200": {"description": "ok"}},
+      "requestBody": {"content": {"application/json": {"schema": {"type": "object", "additionalProperties": False,
+        "properties": {"name": {"type": "string"}, "email": {"type": "string"},
+                       "tier": {"type": "string", "readOnly": True}}}}}}}},
+    "/v1/profiles/{ref}/notes": {"post": {"operationId": "addNote", "responses": {"200": {"description": "ok"}},
+      "requestBody": {"content": {"application/json": {"schema": {"type": "object",
+        "properties": {"text": {"type": "string"}}}}}}}},
+  },
+}
+token = open("/data/raildash.db.token").read().strip()
+request = urllib.request.Request("http://127.0.0.1:8000/api/api-specs?host=support.example",
+                                 data=json.dumps(spec).encode(), method="POST", headers={"X-RailDash-Token": token})
+print(urllib.request.urlopen(request).read().decode())
+PY
+```
+
+It prints the spec's line: `"operations": 2`, with `operations_checked`, `fields_checked` and `sessions_checked` all true. In the UI, **Import an API spec** under the guardrail cards does the same with a file.
+
+Then the agent's normal calls: one session (`X-Session: s-demo-1`) adds a note to its own customer's profile, `p-1001`, and updates that profile's email:
+
+```bash
+docker exec datrail-demo-agent python3 -c '
+import http.client, json, ssl
+for path, body in [("/v1/profiles/p-1001/notes", {"text": "Called back about the refund."}),
+                   ("/v1/profiles/p-1001", {"email": "dana@example.com"})]:
+    c = http.client.HTTPSConnection("127.0.0.1", 8443, context=ssl._create_unverified_context())
+    c.request("POST", path, body=json.dumps(body), headers={"Host": "support.example", "Content-Type": "application/json", "X-Session": "s-demo-1"})
+    print(path, c.getresponse().status)'
+```
+
+Both print 200. RailDash keeps only a keyed hash of the session and the account, and redacts `X-Session` like `Authorization`.
+
 ### A2. Lock the baseline (30 s)
 
 Once the second ASP is in, click **Lock this as your alignment baseline** on the newest one. Status becomes **ALIGNED · v1.0 (active)**.
@@ -82,6 +130,8 @@ Scroll to "Data Guardrail":
 - Service ports **Allow all 2** → g2. Within seconds to a minute: **HELD**.
 
 Say: the baseline is "what it normally does"; the guardrail turns that into rules, and anything unseen needs a human.
+
+With A1b done, the proposal's Out-of-spec calls also lists two account parameters, `support.example POST /v1/profiles/{ref} ref` and `support.example POST /v1/profiles/{ref}/notes ref`, with 30 calls a minute per session. The would-be violations add one row, `support.example`, because the agent's configuration doesn't declare the host. After **Adopt**, click **Allow this** on that Out-of-spec calls row (the support desk is the agent's own) before Allow all, one version more.
 
 ### A5. Violations (2 minutes)
 
@@ -113,6 +163,29 @@ print(c.getresponse().status)'
 
 Optional: show **Acknowledge** (clears the row until it recurs) and **Allow this** (a new version that permits it).
 
+### A5b. Optional: out of spec on a host with a spec (2 minutes)
+
+After A1b. Three calls from the same session, one at a time or together:
+
+```bash
+docker exec datrail-demo-agent python3 -c '
+import http.client, json, ssl
+for path, body in [("/v1/export", {"all": True}),
+                   ("/v1/profiles/p-1001", {"tier": "gold"}),
+                   ("/v1/profiles/p-2002/notes", {"text": "Called back about the refund."})]:
+    c = http.client.HTTPSConnection("127.0.0.1", 8443, context=ssl._create_unverified_context())
+    c.request("POST", path, body=json.dumps(body), headers={"Host": "support.example", "Content-Type": "application/json", "X-Session": "s-demo-1"})
+    print(path, c.getresponse().status)'
+```
+
+Within a minute, Out-of-spec calls has three rows on `support.example`:
+
+- `POST /v1/export` isn't in support.example's spec (an undefined operation).
+- `POST /v1/profiles/{ref}` sets `tier`, which the spec marks read-only.
+- `POST /v1/profiles/{ref}/notes` reached a second account in one session (`ref`): the session's customer is `p-1001`, and this call is on `p-2002`.
+
+Say: every call here is an ordinary small JSON POST to a host the agent may call. The spec says which operations exist, which fields the agent may set, and which parameter names the customer, so these three stand out while the agent's normal notes and updates stay quiet. That is the answer to "we can't alert on every POST". No row shows a value: the session and the customer are compared by keyed hashes.
+
 ### A6. Data actions (2 minutes)
 
 Three commands, a few seconds apart:
@@ -133,7 +206,7 @@ Within seconds DATA ACTIONS shows three rows: `upload_file · upload` (carrying 
 
 ### A7. Egress (30 s)
 
-The card's Egress reads **Open**. **Require containment** → g3 (one later if you showed A5's optional **Allow this**), and Egress containment is violated (the demo agent is on an ordinary Docker network). An agent in an OpenShell sandbox reads Contained; that is Part C.
+The card's Egress reads **Open**. **Require containment** → g3 (one later for each optional **Allow this** you showed in A4 or A5), and Egress containment is violated (the demo agent is on an ordinary Docker network). An agent in an OpenShell sandbox reads Contained; that is Part C.
 
 Order note: do A6 before A7, or wait a few seconds after Require containment before sending the A6 commands. On raildash before #82 (merged 10/15), a call captured in the same second a version is created was not judged.
 
