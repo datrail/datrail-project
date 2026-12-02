@@ -131,7 +131,7 @@ Scroll to "Data Guardrail":
 
 Say: the baseline is "what it normally does"; the guardrail turns that into rules, and anything unseen needs a human.
 
-With A1b done, the proposal's Out-of-spec calls also lists two account parameters, `support.example POST /v1/profiles/{ref} ref` and `support.example POST /v1/profiles/{ref}/notes ref`, with 30 calls a minute per session. The would-be violations add one row, `support.example`, because the agent's configuration doesn't declare the host. After **Adopt**, click **Allow this** on that Out-of-spec calls row (the support desk is the agent's own) before Allow all, one version more.
+With A1b done, the proposal's Out-of-spec calls also lists two account parameters, `support.example POST /v1/profiles/{ref} ref` and `support.example POST /v1/profiles/{ref}/notes ref`, with 30 calls a minute per session. The would-be violations add one row, `support.example`, because the agent's configuration doesn't declare the host. Calls made before Adopt aren't judged, so it becomes a row only when the agent calls the host again (A5b).
 
 ### A5. Violations (2 minutes)
 
@@ -165,7 +165,19 @@ Optional: show **Acknowledge** (clears the row until it recurs) and **Allow this
 
 ### A5b. Optional: out of spec on a host with a spec (2 minutes)
 
-After A1b. Three calls from the same session, one at a time or together:
+After A1b. First, one of the agent's normal calls, the same session's note on its own customer:
+
+```bash
+docker exec datrail-demo-agent python3 -c '
+import http.client, json, ssl
+c = http.client.HTTPSConnection("127.0.0.1", 8443, context=ssl._create_unverified_context())
+c.request("POST", "/v1/profiles/p-1001/notes", body=json.dumps({"text": "Sent the refund form."}), headers={"Host": "support.example", "Content-Type": "application/json", "X-Session": "s-demo-1"})
+print(c.getresponse().status)'
+```
+
+Within a minute Out-of-spec calls has one row, `support.example`: the agent's configuration doesn't declare the host. Click **Allow this** on it (the support desk is the agent's own), which makes a new version. This call also makes `p-1001` the session's customer.
+
+Then three calls from the same session, in one command:
 
 ```bash
 docker exec datrail-demo-agent python3 -c '
@@ -183,6 +195,8 @@ Within a minute, Out-of-spec calls has three rows on `support.example`:
 - `POST /v1/export` isn't in support.example's spec (an undefined operation).
 - `POST /v1/profiles/{ref}` sets `tier`, which the spec marks read-only.
 - `POST /v1/profiles/{ref}/notes` reached a second account in one session (`ref`): the session's customer is `p-1001`, and this call is on `p-2002`.
+
+The host stays allowed: each row is about the call itself.
 
 Say: every call here is an ordinary small JSON POST to a host the agent may call. The spec says which operations exist, which fields the agent may set, and which parameter names the customer, so these three stand out while the agent's normal notes and updates stay quiet. That is the answer to "we can't alert on every POST". No row shows a value: the session and the customer are compared by keyed hashes.
 
@@ -206,7 +220,7 @@ Within seconds DATA ACTIONS shows three rows: `upload_file · upload` (carrying 
 
 ### A7. Egress (30 s)
 
-The card's Egress reads **Open**. **Require containment** → g3 (one later for each optional **Allow this** you showed in A4 or A5), and Egress containment is violated (the demo agent is on an ordinary Docker network). An agent in an OpenShell sandbox reads Contained; that is Part C.
+The card's Egress reads **Open**. **Require containment** → g3 (one later for each **Allow this** you clicked in A5 or A5b), and Egress containment is violated (the demo agent is on an ordinary Docker network). An agent in an OpenShell sandbox reads Contained; that is Part C.
 
 Order note: do A6 before A7, or wait a few seconds after Require containment before sending the A6 commands. On raildash before #82 (merged 10/15), a call captured in the same second a version is created was not judged.
 
