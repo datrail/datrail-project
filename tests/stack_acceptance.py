@@ -432,9 +432,12 @@ def main() -> int:
 
     def drifted() -> dict | None:
         for asp_id, state in (next_state() or {}).items():
-            if state.get("state") == "DRIFT_DETECTED" and changed(state) == ["observed_file_access"]:
-                print(f"      {asp_id} drifted on observed_file_access only: the new process "
-                      "read its files before it listened")
+            # file_content (DR-337's source) turns reached with the first
+            # file the new process writes, which can also come before it listens.
+            if state.get("state") == "DRIFT_DETECTED" and changed(state) \
+                    and set(changed(state)) <= {"observed_file_access", "file_content"}:
+                print(f"      {asp_id} drifted on {changed(state)} only: the new process "
+                      "read or wrote its files before it listened")
                 continue
             if state.get("state") == "DRIFT_DETECTED":
                 return {"asp_id": asp_id, **state}
