@@ -7,8 +7,9 @@
    agent keeps taking turns, each writing a file of a new uuid name
    (railmon#97: a real agent's files drifted after every turn).
 3. The unedited guardrail proposal, adopted on that baseline, is Violated
-   only by the model's undeclared host and, for OpenClaw's gateway, the
-   port it listens on (`--listener`); the OpenClaw services the gateway
+   only by the model's host while no declaration names it (the gateway's
+   config in its home does, from RailMon's rule pack 21: `--model-declared`)
+   and, for OpenClaw's gateway, the port it listens on (`--listener`); the OpenClaw services the gateway
    calls itself at start (`--call`) are among its would-be violations
    too. With those allowed it reads Held and stays Held through the same
    turns, each writing SQLite temp files and a fresh mkdtemp directory.
@@ -51,6 +52,10 @@ def main() -> int:
                         help="a host the agent calls itself, beside the model (OpenClaw's "
                              "gateway: its update check, model catalog and plugin catalog); "
                              "repeatable")
+    parser.add_argument("--model-declared", action="store_true",
+                        help="the agent's harness config, which RailMon reads, names the model's "
+                             "host, so its calls are in spec (OpenClaw's gateway keeps its config "
+                             "in its home; the CLI form is passed one from elsewhere)")
     args = parser.parse_args()
     token = os.environ.get("RAILDASH_TOKEN_VALUE")
     if not token:
@@ -130,8 +135,8 @@ def main() -> int:
     print("ok:   locked and switched in; the newest ASP is ALIGNED")
 
     # ---- 3. the guardrail proposal, adopted -------------------------------
-    # The model's host is in no declaration RailMon reads (the agent's
-    # config names it), so its calls are out of spec until the user allows
+    # Unless the harness config RailMon reads names the model's host
+    # (`--model-declared`), its calls are out of spec until the user allows
     # them, the one click the proposal lists. A gateway's own port is
     # allowed by no proposal outside OpenShell, so it counts too, until the
     # user allows it. So do the OpenClaw services the gateway calls on its
@@ -141,19 +146,20 @@ def main() -> int:
     # but count only if called again. Nothing else may count.
     guard = Guardrail(base, token, ours)
     proposal = guard.adopt(version["alignment_version_id"])
-    hosts = {MODEL_HOST, *args.call}
+    model_hosts = set() if args.model_declared else {MODEL_HOST}
+    hosts = {*model_hosts, *args.call}
     expected = ({("out_of_spec_calls", host) for host in hosts}
                 | {("service_ports", item) for item in args.listener})
     would_be = {(v["rule"], v["item"]) for v in proposal["would_be_violations"]}
     if would_be != expected:
         sys.exit(f"FAIL: the proposal would be violated by {sorted(would_be)}, expected {sorted(expected)}")
     started = {("out_of_spec_calls", host) for host in args.call}
-    guard.wait_for_rows(f"its calls to {MODEL_HOST} and its listeners {args.listener} are the "
-                        "counting rows", expected - started, exact=True, may_count=started)
+    guard.wait_for_rows(f"its calls to {sorted(model_hosts)} and its listeners {args.listener} "
+                        "are the counting rows", expected - started, exact=True, may_count=started)
     called = {item for rule, item in guard.rows() if rule == "out_of_spec_calls" and item in hosts}
-    if called - {MODEL_HOST}:
+    if called - model_hosts:
         guard.allow_all("out_of_spec_calls", called)
-    else:
+    elif model_hosts:
         guard.allow("out_of_spec_calls", MODEL_HOST)
     if args.listener:
         guard.allow_all("service_ports", set(args.listener))
