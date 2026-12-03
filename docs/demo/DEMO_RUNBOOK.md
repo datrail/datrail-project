@@ -119,7 +119,7 @@ Once the second ASP is in, click **Lock this as your alignment baseline** on the
 docker exec -d datrail-demo-agent python3 -m http.server 9000 --bind 127.0.0.1
 ```
 
-At the next scan (`SCAN_INTERVAL`, 60 s by default; CI runs at 10 s): **DRIFT DETECTED**, listing `observed_listeners` (9000/python3 added) and `observed_file_access` (what http.server read, plus `__pycache__`). Expand Before/After. Do not click Accept; keep v1.0.
+At the next scan (`SCAN_INTERVAL`, 60 s by default; CI runs at 10 s): **DRIFT DETECTED**, listing `observed_listeners` (9000/python3 added), `observed_file_access` (what http.server read, plus `__pycache__`) and, under sources, `file_content` (now reached: `__pycache__` is the first file this agent has written, so RailMon has a written file to read). Expand Before/After. Do not click Accept; keep v1.0.
 
 ### A4. Data Guardrail (2 minutes)
 
