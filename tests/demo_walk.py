@@ -352,9 +352,12 @@ def drift(**replace: str) -> None:
         return None
     found = wait_for("the next scan shows DRIFT DETECTED with observed_listeners", drifted)
     note(f"      changes: {found['changes']}")
-    unexpected = set(found["changes"]) - {"observed_listeners", "observed_file_access"}
+    # file_content is the source RAIL_FILE_CONTENT adds (DR-337): reached
+    # once the agent writes its first file, here http.server's __pycache__.
+    unexpected = set(found["changes"]) - {"observed_listeners", "observed_file_access", "file_content"}
     if unexpected:
-        fail(f"the runbook names observed_listeners and observed_file_access; the drift also has {sorted(unexpected)}")
+        fail("the runbook names observed_listeners, observed_file_access and file_content; "
+             f"the drift also has {sorted(unexpected)}")
 
 
 def start_page(playwright: Any) -> tuple[Any, Page]:
