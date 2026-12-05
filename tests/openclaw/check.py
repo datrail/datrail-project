@@ -34,6 +34,15 @@ MODEL_HOST = "my-model"
 # and renames that over notes/turn.txt, so each turn writes a file of a new
 # name: what railmon#97 drifted on.
 NOTES = "/home/node/work/notes/"
+# The same directory as a bundle names it. A RailMon that sanitizes, the
+# default from its rule pack 23, writes the user segment of a home path as
+# a pseudonym; one that does not, or is told to keep it, writes `node`.
+NOTES_IN_BUNDLE = re.compile(r"/home/(?:node|\[pseudonym:path-user:[0-9a-f]{16}\])/work/notes/")
+
+
+def note_written(entry: dict) -> bool:
+    """Whether a file-access entry is a write under the agent's notes."""
+    return bool(entry.get("write") and NOTES_IN_BUNDLE.match(entry.get("path", "")))
 
 
 def main() -> int:
@@ -108,8 +117,7 @@ def main() -> int:
             return None
         newest = asps[0]["asp_id"]
         listed = file_access(newest).get("value") or []
-        return newest if any(f.get("path", "").startswith(NOTES) and f.get("write")
-                             for f in listed) else None
+        return newest if any(note_written(f) for f in listed) else None
 
     # Unlike the demo agent's, this agent's evidence never settles: every
     # turn writes a file of a new name. So the newest ASP is locked once it
@@ -123,7 +131,7 @@ def main() -> int:
     print(f"      observed_file_access {files.get('status')}: {len(listed)} listed, "
           f"{sum(1 for f in listed if f.get('write'))} written; note: {files.get('note')!r}")
     print(f"      written under {NOTES}: "
-          f"{sorted(f['path'] for f in listed if f.get('path', '').startswith(NOTES) and f.get('write'))}")
+          f"{sorted(f['path'] for f in listed if note_written(f))}")
 
     version = api(base, f"/api/asps/{baseline}/lock", token, {"version": f"ci-{time.time_ns()}"})
     api(base, f"/api/alignments/{version['alignment_version_id']}/switch", token, {})
