@@ -235,6 +235,12 @@ services:
       - openshell-data:/openshell:ro
       # Read-only, for RailDash's token file only.
       - raildash-data:/raildash:ro
+      # Where the scan looks for a sanitization policy file of your own,
+      # sanitize.json (INSTALL.md, Sanitization). Unset, this is a volume
+      # that stays empty, and the scan sanitizes under RailMon's default
+      # policy. Set RAIL_SANITIZE_POLICY_DIR to a directory, by its full
+      # path, to mount that one here instead.
+      - ${RAIL_SANITIZE_POLICY_DIR:-sanitize-policy}:/etc/rail:ro
     environment:
       AGENT_CONTAINER: ${AGENT_CONTAINER:-datrail-demo-agent}
       RAIL_OPENSHELL_POLICY_FILE: /openshell/policy.json
@@ -248,6 +254,16 @@ services:
       # one). Set it to the value your other DatRail components report, if
       # any; the default only has to be stable.
       RAIL_HOST_ID: ${RAIL_HOST_ID:-datrail-local}
+      # Optional. Who answers for this agent, as `owner` in every evidence
+      # bundle. The command below passes it as --owner: in docker mode the
+      # scan reads RAIL_OWNER from the agent's environment, not from this
+      # one. With neither, a sanitized bundle has no owner: the scan does
+      # not put a git email or a login name there.
+      RAIL_OWNER: ${RAIL_OWNER:-}
+      # Sanitization (INSTALL.md, Sanitization). RailMon sanitizes every
+      # evidence bundle unless RAIL_SANITIZE=off. An empty value counts as
+      # unset.
+      RAIL_SANITIZE: ${RAIL_SANITIZE:-}
       # Optional. Set RAIL_CENTER_URL to also send every bundle to a Rail
       # Center, with the credential RAIL_AUTH_MODE names (INSTALL.md).
       # Unset, the stack stays local and these are ignored.
@@ -265,6 +281,7 @@ services:
         export RAIL_RAILDASH_TOKEN
         set --
         if [ -n "$$RAIL_CENTER_URL" ]; then set -- --register; fi
+        if [ -n "$$RAIL_OWNER" ]; then set -- "$$@" --owner "$$RAIL_OWNER"; fi
         # For AGENT_CONTAINER=openshell:<sandbox>, RailMon names the agent
         # after the sandbox itself unless AGENT_KEY says otherwise.
         key=$${AGENT_KEY:-$$AGENT_CONTAINER}
@@ -438,6 +455,8 @@ volumes:
   files-data:
   collect-data:
   openshell-data:
+  # Stays empty: it holds the place of RAIL_SANITIZE_POLICY_DIR.
+  sanitize-policy:
 
 networks:
   # docker-proxy and the three sensors only; no route out.
