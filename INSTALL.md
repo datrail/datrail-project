@@ -581,7 +581,6 @@ All are optional.
 | `RAIL_HOST_ID` | `datrail-local` | The name of this machine in every evidence bundle. |
 | `RAIL_OWNER` | unset | Who answers for this agent, as `owner` in every evidence bundle. Unset, the scan reads a `RAIL_OWNER` in the agent's own environment, and with neither a bundle has no owner (see [Sanitization](#sanitization)). |
 | `RAIL_SANITIZE` | on | `off` turns sanitization off: evidence bundles then leave as collected (see [Sanitization](#sanitization)). |
-| `RAIL_SANITIZE_KEY` | RailMon's default key | A key of your own for the pseudonyms in an evidence bundle (see [Sanitization](#sanitization)). |
 | `RAIL_SANITIZE_POLICY_DIR` | unset | A directory, by its full path, that holds a sanitization policy file of your own, `sanitize.json` (see [Sanitization](#sanitization)). Unset, RailMon's default policy applies. |
 | `RAIL_CENTER_URL` | unset | A Rail Center to send every evidence bundle to as well (see [Sending bundles to Rail Center](#sending-bundles-to-rail-center)). Unset, no bundle leaves this machine. |
 | `RAIL_AUTH_MODE`, `RAIL_AUTH_TOKEN`, `RAIL_AUTH_AUDIENCE` | `none` | The credential `railmon-scan` presents to Rail Center. Used only with `RAIL_CENTER_URL`. |
@@ -618,20 +617,16 @@ evidence bundles only: the calls `railmon-collect` captures are not
 sanitized. [RailMon's scanner README](https://github.com/datrail/railmon/blob/master/tools/scan/README.md#sanitization)
 has the rules and everything that is not covered.
 
-The pseudonyms are made with a key. Unset, it is RailMon's default key,
-which is public: it keeps scans comparable, and it does not hide a name
-from someone who can guess it. For a key of your own, put one in `.env` and
-start the stack again:
-
-```bash
-echo "RAIL_SANITIZE_KEY=$(openssl rand -hex 32)" >> .env
-docker compose up -d
-```
+A pseudonym is a hash of the name, made with no key, so a name has the same
+pseudonym on every machine. It keeps scans comparable and keeps the name
+out of plain sight. It does not hide a name from someone who can guess it.
+Where that matters, a policy file of your own (below) can have login names
+removed and not replaced, with `"remove"` where the example has `"keep"`.
 
 `docker compose logs railmon-scan` has a line the scan writes as it starts:
-whether sanitization is on, and the key in use by its id (`ca36eea6` is the
-default key's). `RAIL_SANITIZE=off` in `.env` turns sanitization off. Any
-other value than `on` or `off` stops every scan, and that log says so.
+whether sanitization is on, and which policy is in force.
+`RAIL_SANITIZE=off` in `.env` turns sanitization off. Any other value than
+`on` or `off` stops every scan, and that log says so.
 
 The rules above are RailMon's default policy. To change one, write a policy
 file named `sanitize.json` in a directory of its own and name that
@@ -645,18 +640,18 @@ docker compose up -d
 ```
 
 This one keeps login names as they are. A class the file does not name
-keeps the default policy's action, and the file never holds a key.
-`railmon-scan` mounts the directory read-only and reads the file again at
-every scan, so an edit takes effect at the next one. A file it cannot use
-stops every scan, and its log says why.
+keeps the default policy's action. `railmon-scan` mounts the directory
+read-only and reads the file again at every scan, so an edit takes effect
+at the next one. A file it cannot use stops every scan, and its log says
+why.
 [RailMon's scanner README](https://github.com/datrail/railmon/blob/master/tools/scan/README.md#sanitization)
 lists the classes and the actions each can take.
 
 A baseline compares only with scans made under the same settings. After
-changing `RAIL_SANITIZE`, `RAIL_SANITIZE_KEY` or a class's action in a
-policy file, ASPs show Comparison unavailable, reason `CONTRACT_MISMATCH`,
-until you lock a new baseline. The upgrade to the first version that
-sanitizes is one such change (see [Troubleshooting](#troubleshooting)).
+changing `RAIL_SANITIZE` or a class's action in a policy file, ASPs show
+Comparison unavailable, reason `CONTRACT_MISMATCH`, until you lock a new
+baseline. The upgrade to the first version that sanitizes is one such
+change (see [Troubleshooting](#troubleshooting)).
 
 ### The RailDash token
 

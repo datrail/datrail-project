@@ -283,11 +283,9 @@ services:
       # not put a git email or a login name there.
       RAIL_OWNER: ${RAIL_OWNER:-}
       # Sanitization (INSTALL.md, Sanitization). RailMon sanitizes every
-      # evidence bundle unless RAIL_SANITIZE=off. RAIL_SANITIZE_KEY is a key
-      # of your own for the pseudonyms it writes; unset, RailMon uses its
-      # default key, which is public. An empty value counts as unset.
+      # evidence bundle unless RAIL_SANITIZE=off. An empty value counts as
+      # unset.
       RAIL_SANITIZE: ${RAIL_SANITIZE:-}
-      RAIL_SANITIZE_KEY: ${RAIL_SANITIZE_KEY:-}
       # Optional. Set RAIL_CENTER_URL to also send every bundle to a Rail
       # Center, with the credential RAIL_AUTH_MODE names (INSTALL.md).
       # Unset, the stack stays local and these are ignored.
