@@ -96,7 +96,7 @@ Open <http://127.0.0.1:8000>. Seven services start:
 | `raildash` | The dashboard and its SQLite database, on `127.0.0.1:8000`. |
 | `railmon-collect` | `railmon collect`: captures the agent's TLS traffic and posts each request/response pair to RailDash as it happens. |
 | `railmon-listen` | `railmon listen`: records every socket the agent opens to accept traffic, and who connects to it. |
-| `railmon-files` | `railmon files`: records each file the agent's processes open, and whether to read, write or run it. Paths only, never contents. |
+| `railmon-files` | `railmon files`: records each file the agent's processes open, and whether to read, write or run it. With `RAIL_FILE_CONTENT` on it also reads each file the agent writes and keeps only which served fields it holds, never its contents. |
 | `railmon-scan` | `railmon scan --interval`: scans the agent every `SCAN_INTERVAL` seconds and posts the evidence bundle to RailDash, where it becomes an ASP. |
 | `docker-proxy` | The probes' only way to Docker: a read-only allow-list in front of the Docker socket that lets them look up the agent's container and refuses everything else. |
 | `demo-agent` | A stand-in agent (`datrail-demo-agent`) that serves HTTPS on `127.0.0.1:8443` and calls itself. |
@@ -192,8 +192,9 @@ cd ~/datrail && COMPOSE_PROFILES=openshell docker compose down -v --remove-orpha
 It stops and removes the containers the current `docker-compose.yml`
 declares, the OpenShell collector among them if it ran (that is what the
 profile is for) and any container only an older `docker-compose.yml`
-declared; the five volumes the current file declares (RailDash's database
-and token, the three sensors' state and the OpenShell collector's); the
+declared; the six volumes the current file declares (RailDash's database
+and token, the three sensors' state, the file-content state `railmon-collect`
+and `railmon-files` share, and the OpenShell collector's); the
 images it ran;
 and then the whole directory. The `&&` stops the command at the first
 failure, so the directory stays if the stack could not be removed. For a clone, run `make clean` ([Stop and
@@ -569,6 +570,7 @@ All are optional.
 | `AGENT_KEY` | the container name, or for `openshell:<sandbox>` usually the sandbox name (see [An agent in an OpenShell sandbox](#an-agent-in-an-openshell-sandbox)) | The identity RailDash files ASPs under, when the agent has no deployment identity of its own (see [docs/glossary.md](docs/glossary.md#identity)). A container started by Compose is identified by its Compose project and service instead. |
 | `COLLECT_TARGET` | unset | Only to choose the processes `railmon collect` taps yourself, instead of `AGENT_CONTAINER`'s: `--comm NAME`, `--pid PID`, `--uid UID`, or `--binary-path PATH`. These match across the whole host. |
 | `SCAN_INTERVAL` | `60` | Seconds between scans. |
+| `RAIL_FILE_CONTENT` | `on` | Whether RailMon names the *served fields* a file the agent writes holds: fields of responses the agent received (a customer's `email` from a `GET` to your CRM) whose values appear in the file. RailMon keeps a keyed digest of each value served, never the value, and drops a file's content once matched. RailDash's saved-files rule then flags a file holding a field it didn't hold before. Off while `RAIL_CENTER_URL` is set (Rail Center doesn't take the fields yet). `off` turns it off. |
 | `RAIL_HOST_ID` | `datrail-local` | The name of this machine in every evidence bundle. |
 | `RAIL_CENTER_URL` | unset | A Rail Center to send every evidence bundle to as well (see [Sending bundles to Rail Center](#sending-bundles-to-rail-center)). Unset, no bundle leaves this machine. |
 | `RAIL_AUTH_MODE`, `RAIL_AUTH_TOKEN`, `RAIL_AUTH_AUDIENCE` | `none` | The credential `railmon-scan` presents to Rail Center. Used only with `RAIL_CENTER_URL`. |
@@ -653,7 +655,8 @@ does not come with one. `railmon-scan` then runs
 `railmon scan --register`, which POSTs the same bundle it delivers to RailDash
 to Rail Center's `/v1/agents/register`, every `SCAN_INTERVAL` seconds. An
 unchanged bundle is re-sent as the same bytes, so Rail Center records a
-duplicate rather than a new row.
+duplicate rather than a new row. While it is set, bundles carry no served
+fields (`RAIL_FILE_CONTENT` is off), as Rail Center doesn't take them yet.
 
 ```bash
 RAIL_CENTER_URL=https://rail-center.example.com \
