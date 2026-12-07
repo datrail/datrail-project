@@ -336,10 +336,10 @@ my-agent-bin "$demo/demo_server.py" "$certs/cert.pem" "$certs/key.pem" &
 while sleep 10; do
   my-agent-bin "$demo/demo_client.py" || true
   if [ -e /sandbox/outbound ]; then
-    my-agent-bin -c 'import urllib.request; urllib.request.urlopen("https://api.github.com/zen", timeout=10).read()' || true
+    my-agent-bin -c 'import urllib.request as u; o=u.OpenerDirector(); [o.add_handler(h()) for h in (u.ProxyHandler, u.HTTPHandler, u.HTTPSHandler)]; o.open("https://api.github.com/zen", timeout=10).read()' || true
   fi
   if [ -e /sandbox/post ]; then
-    my-agent-bin -c 'import urllib.request; urllib.request.urlopen(urllib.request.Request("https://api.github.com/markdown", data=b"{}", method="POST"), timeout=10).read()' || true
+    my-agent-bin -c 'import urllib.request as u; o=u.OpenerDirector(); [o.add_handler(h()) for h in (u.ProxyHandler, u.HTTPHandler, u.HTTPSHandler)]; o.open(u.Request("https://api.github.com/markdown", data=b"{}", method="POST"), timeout=10).read()' || true
   fi
 done
 ```

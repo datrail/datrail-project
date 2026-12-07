@@ -268,11 +268,15 @@ if [[ $mode == openshell ]]; then
       my-agent-bin "$demo/demo_server.py" "$certs/cert.pem" "$certs/key.pem" &
       while sleep '"$DEMO_INTERVAL"'; do
         my-agent-bin "$demo/demo_client.py" || true
+        # An opener with no HTTPErrorProcessor reads a 4xx reply too:
+        # urlopen raises before the body of a rate-limited 403 is read, and
+        # an exchange whose reply ends before its body is forwarded with no
+        # status (DR-337).
         if [ -e /sandbox/outbound ]; then
-          my-agent-bin -c "import urllib.request; urllib.request.urlopen(\"https://api.github.com/zen\", timeout=10).read()" || true
+          my-agent-bin -c "import urllib.request as u; o=u.OpenerDirector(); [o.add_handler(h()) for h in (u.ProxyHandler, u.HTTPHandler, u.HTTPSHandler)]; o.open(\"https://api.github.com/zen\", timeout=10).read()" || true
         fi
         if [ -e /sandbox/post ]; then
-          my-agent-bin -c "import urllib.request; urllib.request.urlopen(urllib.request.Request(\"https://api.github.com/markdown\", data=b\"{}\", method=\"POST\"), timeout=10).read()" || true
+          my-agent-bin -c "import urllib.request as u; o=u.OpenerDirector(); [o.add_handler(h()) for h in (u.ProxyHandler, u.HTTPHandler, u.HTTPSHandler)]; o.open(u.Request(\"https://api.github.com/markdown\", data=b\"{}\", method=\"POST\"), timeout=10).read()" || true
         fi
       done
     ' 2>&1 | tee -a "$EVIDENCE_DIR/sandbox-create.log"

@@ -241,7 +241,7 @@ say "Watch your own agent"
 # image's libssl, calling a public HTTPS API and serving on port 9000.
 agent_sh='python -m http.server 9000 &
 while true; do
-  python -c "import urllib.request as u; print(u.urlopen(\"https://api.github.com/zen\").status)" || true
+  python -c "import urllib.request as u; o=u.OpenerDirector(); [o.add_handler(h()) for h in (u.ProxyHandler, u.HTTPHandler, u.HTTPSHandler)]; r=o.open(\"https://api.github.com/zen\", timeout=10); r.read(); print(r.status)" || true
   sleep 30
 done'
 aside "docker run -d --name my-agent python:3.12-slim sh -c $(printf %q "$agent_sh")"
