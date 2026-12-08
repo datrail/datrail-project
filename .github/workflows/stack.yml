@@ -177,6 +177,31 @@ jobs:
           path: ${{ runner.temp }}/stack
           if-no-files-found: error
 
+  # INSTALL.md's "Scan only, before granting eBPF": scan-only.yml on the
+  # pinned published images. No container holds BPF, PERFMON or SYS_ADMIN,
+  # and the ASP says the sensors' lists are BLIND rather than empty.
+  scan-only:
+    if: inputs.railmon_image == '' && inputs.raildash_image == ''
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: datrail-ci-scan-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Scan only, as INSTALL.md says
+        env:
+          EVIDENCE_DIR: ${{ runner.temp }}/scan-only
+        run: bash tests/scan-only.sh
+      - name: Preserve service logs and results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: scan-only-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/scan-only
+          if-no-files-found: error
+
   # install.sh against an agent that is already running, as a user with an
   # agent of their own runs it: the pinned published images, the agent
   # started first, the stack brought up by `install.sh --agent my-agent
