@@ -474,6 +474,46 @@ while True:
     time.sleep(5)
 PY
 
+# DR-352: railmon-collect sanitizes the text of a conversation with a model
+# before the record leaves it. A request in a model request's shape, with an
+# email address and a phone number written in its message, is sent to the
+# agent's own HTTPS server, where the collector sees it as it sees the calls
+# stack_acceptance.py sends. It is sent after that script: a call is a row to
+# the Data Guardrail, and the script checks its rows. What RailDash stored is
+# then read straight from its database: neither value is in any column of
+# the row, and the message is the one sent with a marker where each stood.
+docker exec -i "$agent" python3 - <<'PY'
+import http.client, json, ssl
+body = json.dumps({"model": "dr352-acceptance", "messages": [{"role": "user", "content":
+    "quarterly figures go to alice@example.com, or call 415-555-0132"}]})
+conn = http.client.HTTPSConnection("127.0.0.1", 8443, context=ssl._create_unverified_context(), timeout=10)
+conn.request("POST", "/dr352/chat", body=body, headers={"Content-Type": "application/json"})
+print("POST /dr352/chat", conn.getresponse().status)
+PY
+"${compose[@]}" exec -T raildash python3 - <<'PY' | tee -a "$EVIDENCE_DIR/acceptance.txt"
+import sqlite3, sys, time
+deadline = time.time() + 180
+while True:
+    db = sqlite3.connect("file:/data/raildash.db?mode=ro", uri=True)
+    try:
+        rows = db.execute("SELECT * FROM interactions WHERE path = '/dr352/chat'").fetchall()
+    finally:
+        db.close()
+    if rows:
+        break
+    if time.time() > deadline:
+        sys.exit("FAIL  within 180 s: the conversation sent to /dr352/chat is not in RailDash")
+    time.sleep(5)
+stored = "\n".join(str(column) for row in rows for column in row)
+for value in ("alice@example.com", "415-555-0132"):
+    if value in stored:
+        sys.exit(f"FAIL  RailDash stored {value}, which the collector removes from a conversation with a model")
+sent = "quarterly figures go to [redacted:person], or call [redacted:person]"
+if sent not in stored or "dr352-acceptance" not in stored:
+    sys.exit("FAIL  the stored conversation is not the one sent with its two values replaced")
+print("ok    a conversation with a model is stored with its email address and phone number replaced")
+PY
+
 # DR-300: railmon-scan runs nothing in the agent's container. It reads the
 # agent's own files through /proc/<pid>/root, and with no root it reports an
 # empty os_release rather than its own. So the newest bundle's os_release

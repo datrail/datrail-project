@@ -141,12 +141,21 @@ services:
       # install key and a keyed digest of each value the agent was served,
       # never a value.
       - content-data:/content
+      # The directory railmon-scan reads a sanitization policy file of your
+      # own from (INSTALL.md, Sanitization), so one file governs both. The
+      # collector reads it once, as it starts.
+      - ${RAIL_SANITIZE_POLICY_DIR:-sanitize-policy}:/etc/rail:ro
     environment:
       DOCKER_HOST: tcp://docker-proxy:2375
       RAIL_COLLECT_SUMMARY_FILE: /collect/destinations.json
       RAIL_FILE_CONTENT: ${RAIL_FILE_CONTENT:-on}
       RAIL_FILE_CONTENT_DIR: /content
       RAIL_CENTER_URL: ${RAIL_CENTER_URL:-}
+      # Sanitization (INSTALL.md, Sanitization). The collector sanitizes the
+      # text of every conversation with a model before it sends the record
+      # to RailDash, unless RAIL_SANITIZE=off. An empty value counts as
+      # unset.
+      RAIL_SANITIZE: ${RAIL_SANITIZE:-}
       # Sent with every capture, which marks it as this collector's rather
       # than anyone's who can reach the webhook, and with a heartbeat while
       # a tap is attached, so RailDash can tell a quiet agent from a stopped
