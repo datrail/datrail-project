@@ -135,7 +135,9 @@ docker compose -f docker-compose.yml -f scan-only.yml \
 ```
 
 For your own agent, set `AGENT_CONTAINER` as in [Watch your own
-agent](#watch-your-own-agent) and leave `demo-agent` out. `railmon-scan` still
+agent](#watch-your-own-agent) and leave `demo-agent` out. Without the
+repository, download `scan-only.yml` beside `docker-compose.yml` first:
+`curl -fsSLO https://raw.githubusercontent.com/datrail/datrail-project/master/scan-only.yml`. `railmon-scan` still
 runs in the host's PID namespace with `SYS_PTRACE` and mounts the Docker
 socket, as above. The ASP has everything the scan reads from the agent's
 container and configuration. `observed_destinations`, `observed_listeners`
