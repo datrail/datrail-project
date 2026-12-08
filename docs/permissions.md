@@ -15,10 +15,10 @@ run DatRail where you would run any root service.
 | Container | Allowed | What for |
 | --- | --- | --- |
 | `raildash` | No added capability. Publishes `127.0.0.1:8000` only. Its own volume (`raildash-data`). | The dashboard and the store (SQLite) for everything RailMon delivers. |
-| `railmon-collect` | `BPF`, `PERFMON`, `SYS_ADMIN`, `SYS_PTRACE`; host PID namespace; no limit on locked memory; Docker through `docker-proxy` only. | Its eBPF probe taps the TLS library the agent's processes use (a loaded libssl, or one built into the binary, as Node's is), for the agent's container only. `SYS_ADMIN` also reads the agent's memory maps to find that library; `SYS_PTRACE` follows an agent that runs as another user. |
+| `railmon-collect` | `BPF`, `PERFMON`, `SYS_ADMIN`, `SYS_PTRACE`; host PID namespace; no limit on locked memory; Docker through `docker-proxy` only. | Its eBPF probe taps the TLS library the agent's processes use (a loaded libssl, or one built into the binary, as Node's is), for the agent's container only (or the processes `COLLECT_TARGET` names). `SYS_ADMIN` also reads the agent's memory maps to find that library; `SYS_PTRACE` follows an agent that runs as another user. |
 | `railmon-listen` | The same as `railmon-collect`, plus the kernel's tracing folder read-only. | Records each socket the agent opens to accept traffic. |
 | `railmon-files` | The same as `railmon-listen`. | Records the first time each of the agent's processes opens a file to read, write or run: the path and the access. |
-| `railmon-scan` | `SYS_PTRACE`; host PID namespace; the Docker socket, mounted directly. | Reads the agent's own files through `/proc/<pid>/root` and inspects its container, then builds the evidence bundle. |
+| `railmon-scan` | `SYS_PTRACE`; host PID namespace; the Docker socket, mounted directly. | Reads the agent's own files through `/proc/<pid>/root`, inspects its container and asks each MCP server the agent declares for its tools, then builds the evidence bundle. |
 | `docker-proxy` | The Docker socket. Its own network, which only the three sensors join; no published port. | Answers the sensors' few Docker reads (ping, version, listing containers, inspecting the agent's container). |
 | `demo-agent` | Nothing added. | A stand-in agent for a first run; replaced by yours. |
 | `openshell-collector` (opt-in, `--profile openshell`) | The host's network; the OpenShell CLI's configuration, read-only. No capability, no Docker, no host PID. | Reads an OpenShell sandbox's policy and the denials its supervisor logged, from OpenShell's gateway on the host's loopback. |
@@ -40,14 +40,20 @@ these capabilities it could reach Docker another way.
 
 ## What leaves the machine
 
-- **Nothing, by default.** RailMon delivers to RailDash inside the stack's
-  own network.
+- **Nothing RailMon captures, by default.** RailMon delivers to RailDash
+  inside the stack's own network.
+- **To the agent's own MCP servers**, on every scan: `railmon-scan` asks each
+  `http(s)` MCP server the agent declares (in its MCP configuration files,
+  or `AGENT_MCP_URL` in its container's environment) for its tool list
+  (`initialize`, then `tools/list`), with the headers the agent's
+  configuration gives that server. A redirect is not followed.
 - **To a Rail Center**, only when `RAIL_CENTER_URL` is set: `railmon-scan`
   registers there and sends each evidence bundle, with the credential
   `RAIL_AUTH_MODE` names ([INSTALL.md](../INSTALL.md)).
-- **To a model you configure**, only when `RAILDASH_CLASSIFIER_MODEL_URL` is
-  set: RailDash asks it to classify a tool its own rules couldn't, sending
-  the tool's name, description and argument schema, never a captured value.
+- **To a model you configure**, only when `RAILDASH_CLASSIFIER_MODEL_URL` and
+  `RAILDASH_CLASSIFIER_MODEL` are set (`docker-compose.yml` passes neither):
+  RailDash asks it to classify a tool its own rules couldn't, sending the
+  tool's name, description and argument schema, never a captured value.
   The API key goes to that URL only; a redirect is refused.
 
 What RailMon captures (the agent's request and response bodies, among the
