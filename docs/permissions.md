@@ -18,7 +18,7 @@ run DatRail where you would run any root service.
 | `railmon-collect` | `BPF`, `PERFMON`, `SYS_ADMIN`, `SYS_PTRACE`; host PID namespace; no limit on locked memory; Docker through `docker-proxy` only. | Its eBPF probe taps the TLS library the agent's processes use (a loaded libssl, or one built into the binary, as Node's is), for the agent's container only (or the processes `COLLECT_TARGET` names). `SYS_ADMIN` also reads the agent's memory maps to find that library; `SYS_PTRACE` follows an agent that runs as another user. |
 | `railmon-listen` | The same as `railmon-collect`, plus the kernel's tracing folder read-only. | Records each socket the agent opens to accept traffic. |
 | `railmon-files` | The same as `railmon-listen`. | Records the first time each of the agent's processes opens a file to read, write or run: the path and the access. |
-| `railmon-scan` | `SYS_PTRACE`; host PID namespace; the Docker socket, mounted directly. | Reads the agent's own files through `/proc/<pid>/root`, inspects its container and asks each MCP server the agent declares for its tools, then builds the evidence bundle. |
+| `railmon-scan` | `SYS_PTRACE`; host PID namespace; the Docker socket, mounted directly. | Reads the agent's own files through `/proc/<pid>/root`, inspects its container and asks the MCP server the agent's `AGENT_MCP_NAME` and `AGENT_MCP_URL` name, if set, for its tools, then builds the evidence bundle. |
 | `docker-proxy` | The Docker socket. Its own network, which only the three sensors join; no published port. | Answers the sensors' few Docker reads (ping, version, listing containers, inspecting the agent's container). |
 | `demo-agent` | Nothing added. | A stand-in agent for a first run; replaced by yours. |
 | `openshell-collector` (opt-in, `--profile openshell`) | The host's network; the OpenShell CLI's configuration, read-only. No capability, no Docker, no host PID. | Reads an OpenShell sandbox's policy and the denials its supervisor logged, from OpenShell's gateway on the host's loopback. |
@@ -42,11 +42,12 @@ these capabilities it could reach Docker another way.
 
 - **Nothing RailMon captures, by default.** RailMon delivers to RailDash
   inside the stack's own network.
-- **To the agent's own MCP servers**, on every scan: `railmon-scan` asks each
-  `http(s)` MCP server the agent declares (in its MCP configuration files,
-  or `AGENT_MCP_URL` in its container's environment) for its tool list
-  (`initialize`, then `tools/list`), with the headers the agent's
-  configuration gives that server. A redirect is not followed.
+- **To the agent's MCP server**, on every scan, when the agent's container
+  sets both `AGENT_MCP_NAME` and an `http(s)` `AGENT_MCP_URL`: `railmon-scan`
+  asks that URL for the server's tool list (`initialize`, then
+  `tools/list`). A redirect is not followed. A file passed to
+  the scan with `--mcp-config` adds its servers, with the headers it gives
+  them.
 - **To a Rail Center**, only when `RAIL_CENTER_URL` is set: `railmon-scan`
   registers there and sends each evidence bundle, with the credential
   `RAIL_AUTH_MODE` names ([INSTALL.md](../INSTALL.md)).
