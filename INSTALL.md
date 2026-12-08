@@ -463,14 +463,14 @@ recreated sandbox.
 ## Images
 
 Each component runs a fixed published tag from `ghcr.io/datrail`, pinned in
-`docker-compose.yml` by its digest too (`0.1.0-m22@sha256:…`), so the image
+`docker-compose.yml` by its digest too (`0.1.0-m23@sha256:…`), so the image
 that runs is the one this file names even if a tag were moved. RailMon and
 RailDash carry their own tags:
 
 | Component | Image |
 | --- | --- |
-| RailMon | `ghcr.io/datrail/railmon:0.1.0-m22` |
-| RailDash | `ghcr.io/datrail/raildash:0.2.0-rc.22` |
+| RailMon | `ghcr.io/datrail/railmon:0.1.0-m23` |
+| RailDash | `ghcr.io/datrail/raildash:0.2.0-rc.23` |
 
 `docker compose up -d` pulls them the first time. A newer version of this
 file pins newer tags; `git pull` (or download the file again) and run
@@ -576,7 +576,7 @@ All are optional.
 | `RAILDASH_ALLOWED_HOSTS` | unset | Names RailDash answers to besides `localhost` (and names under it), `raildash` and IP addresses, comma-separated, e.g. `host.docker.internal` for a RailMon in a container on Docker Desktop. A request whose `Host` names anything else gets 400, so a web page can't reach RailDash by pointing its own name at this machine. `*` turns the check off. |
 | `RAILDASH_BODY_KINDS` | on | Whether the Data Guardrail tells a real upload (a file, a large or unknown body) from a POST that only passes a few parameters, such as a search query. `off` reads every request body as an upload. |
 | `RAILDASH_TOKEN` | unset | RailDash's local write token, if you want to choose it (see below): at least 16 characters of `A-Z a-z 0-9 - _ . ~ + / =`, or RailDash does not start. |
-| `RAILMON_IMAGE`, `RAILDASH_IMAGE` | `ghcr.io/datrail/railmon:0.1.0-m22`, `ghcr.io/datrail/raildash:0.2.0-rc.22` | The image each component runs; the defaults are pinned by their digests too (see [Images](#images)). |
+| `RAILMON_IMAGE`, `RAILDASH_IMAGE` | `ghcr.io/datrail/railmon:0.1.0-m23`, `ghcr.io/datrail/raildash:0.2.0-rc.23` | The image each component runs; the defaults are pinned by their digests too (see [Images](#images)). |
 | `RAILMON_SRC`, `RAILDASH_SRC` | the GitHub repositories | Where to build each image from, when you build (see [Build from source](#build-from-source)). |
 | `DEMO_INTERVAL` | `30` | Seconds between the demo agent's calls. |
 | `OPENSHELL_CONFIG_DIR` | `$HOME/.config/openshell` | The OpenShell CLI's configuration, which the opt-in `openshell-collector` mounts read-only (see [An agent in an OpenShell sandbox](#an-agent-in-an-openshell-sandbox)). |
