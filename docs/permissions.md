@@ -1,0 +1,55 @@
+# What each container is allowed, and why
+
+One page for whoever reviews DatRail before it runs next to an agent. It
+describes the stack `docker-compose.yml` starts; the comments in that file
+are the source for each line here.
+
+**In short:** nothing runs privileged, and RailDash's port on `127.0.0.1` is
+the only one published. Three RailMon sensors hold `BPF`, `PERFMON`,
+`SYS_ADMIN` and `SYS_PTRACE` in the host's PID namespace, and `railmon-scan`
+mounts the Docker socket. Each of those is root-equivalent on the host, so
+run DatRail where you would run any root service.
+
+## The containers
+
+| Container | Allowed | What for |
+| --- | --- | --- |
+| `raildash` | No added capability. Publishes `127.0.0.1:8000` only. Its own volume (`raildash-data`). | The dashboard and the store (SQLite) for everything RailMon delivers. |
+| `railmon-collect` | `BPF`, `PERFMON`, `SYS_ADMIN`, `SYS_PTRACE`; host PID namespace; no limit on locked memory; Docker through `docker-proxy` only. | Its eBPF probe taps the TLS library the agent's processes use (a loaded libssl, or one built into the binary, as Node's is), for the agent's container only. `SYS_ADMIN` also reads the agent's memory maps to find that library; `SYS_PTRACE` follows an agent that runs as another user. |
+| `railmon-listen` | The same as `railmon-collect`, plus the kernel's tracing folder read-only. | Records each socket the agent opens to accept traffic. |
+| `railmon-files` | The same as `railmon-listen`. | Records the first time each of the agent's processes opens a file to read, write or run: the path and the access. |
+| `railmon-scan` | `SYS_PTRACE`; host PID namespace; the Docker socket, mounted directly. | Reads the agent's own files through `/proc/<pid>/root` and inspects its container, then builds the evidence bundle. |
+| `docker-proxy` | The Docker socket. Its own network, which only the three sensors join; no published port. | Answers the sensors' few Docker reads (ping, version, listing containers, inspecting the agent's container). |
+| `demo-agent` | Nothing added. | A stand-in agent for a first run; replaced by yours. |
+| `openshell-collector` (opt-in, `--profile openshell`) | The host's network; the OpenShell CLI's configuration, read-only. No capability, no Docker, no host PID. | Reads an OpenShell sandbox's policy and the denials its supervisor logged, from OpenShell's gateway on the host's loopback. |
+
+The three sensors, `railmon-scan` and `docker-proxy` run with a read-only
+filesystem and `no-new-privileges`.
+
+## What they never do
+
+| | Enforced by | Kept by the code only |
+| --- | --- | --- |
+| Start, stop, change or exec into a container | `docker-proxy`, for the sensors: any write is refused (403), any read but the ones above gets 404, and only the agent's container can be inspected (any container, for an OpenShell sandbox, whose container name OpenShell chooses) | `railmon-scan`, which still mounts the socket itself: since RailMon's rule pack 16 it only inspects, and runs nothing in the agent's container |
+| Read a file's contents in `railmon-files` | | Paths and access only |
+| Listen on another interface | The `127.0.0.1` port binding | |
+| Gain a privilege after start (the sensors, `railmon-scan`, `docker-proxy`) | `no-new-privileges` | |
+
+A sensor that is itself compromised is not held by `docker-proxy`: with
+these capabilities it could reach Docker another way.
+
+## What leaves the machine
+
+- **Nothing, by default.** RailMon delivers to RailDash inside the stack's
+  own network.
+- **To a Rail Center**, only when `RAIL_CENTER_URL` is set: `railmon-scan`
+  registers there and sends each evidence bundle, with the credential
+  `RAIL_AUTH_MODE` names ([INSTALL.md](../INSTALL.md)).
+- **To a model you configure**, only when `RAILDASH_CLASSIFIER_MODEL_URL` is
+  set: RailDash asks it to classify a tool its own rules couldn't, sending
+  the tool's name, description and argument schema, never a captured value.
+  The API key goes to that URL only; a redirect is refused.
+
+What RailMon captures (the agent's request and response bodies, among the
+rest) stays in the stack's volumes. Treat them as being as sensitive as the
+agent's own traffic ([SECURITY.md](../SECURITY.md)).

@@ -223,6 +223,8 @@ Rail Center and is deployed on its own; its README explains how.
   in your own browser.
 - [docs/agent-install.md](docs/agent-install.md): the install written for
   an AI agent to follow on a person's behalf, with `install.sh`.
+- [docs/permissions.md](docs/permissions.md): what each container is
+  allowed, what for, and what leaves the machine, for a security review.
 - [docs/glossary.md](docs/glossary.md): evidence bundle, ASP, baseline,
   alignment, drift, Data Guardrail, profile.
 - [docs/demo/](docs/demo/): draft demo runbook, video scripts and a throwaway
