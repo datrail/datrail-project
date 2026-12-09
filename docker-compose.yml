@@ -62,7 +62,7 @@
 # Compose builds services in parallel, and on Docker Desktop's containerd
 # image store a second build of the same image name fails.
 x-railmon: &railmon
-  image: ${RAILMON_IMAGE:-ghcr.io/datrail/railmon:0.1.0-m22@sha256:cc2abfef9da643d1110005d5855de7cdb5de7fa97bc705a6be1f71513e7d08c4}
+  image: ${RAILMON_IMAGE:-ghcr.io/datrail/railmon:0.1.0-m23@sha256:684cef0f5aab1090ed7d98b39ee8c2917f8f7dd7ae968d3b21ff058448095bd7}
   restart: unless-stopped
 
 # The three sensors: the capabilities their eBPF probes need instead of
@@ -84,7 +84,7 @@ x-sensor: &sensor
 
 services:
   raildash:
-    image: ${RAILDASH_IMAGE:-ghcr.io/datrail/raildash:0.2.0-rc.22@sha256:79f6a8d529bac0edd0e399f497c211007202b75c2f036c64c7162d0c9505fa8c}
+    image: ${RAILDASH_IMAGE:-ghcr.io/datrail/raildash:0.2.0-rc.23@sha256:9121465d316b6c29b635bc7fad2ac3d3f859e6df2d5806ce60f0ff05a5ed5712}
     build:
       context: ${RAILDASH_SRC:-https://github.com/datrail/raildash.git}
     restart: unless-stopped
@@ -215,7 +215,7 @@ services:
     pid: host
     cap_add: [SYS_PTRACE]
     # It still mounts the Docker socket itself rather than docker-proxy,
-    # though the pinned RailMon (rule pack 21) only inspects. Until the scan
+    # though the pinned RailMon (rule pack 23) only inspects. Until the scan
     # moves behind the proxy, this socket is root-equivalent on the host too.
     # /.rail, where it writes each bundle, is in memory: it starts empty
     # after a restart, as it already did after a recreate.

@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -34,6 +35,15 @@ MODEL_HOST = "my-model"
 # and renames that over notes/turn.txt, so each turn writes a file of a new
 # name: what railmon#97 drifted on.
 NOTES = "/home/node/work/notes/"
+# From rule pack 23 (RailMon m23, DR-345) a bundle is sanitized by default:
+# the user segment of a home path is `[pseudonym:path-user:<tag>]`, the tag
+# the first 16 hex of SHA-256 over the class, a zero byte and the name.
+PSEUDONYM = hashlib.sha256(b"path-user\0node").hexdigest()[:16]
+NOTES_SANITIZED = f"/home/[pseudonym:path-user:{PSEUDONYM}]/work/notes/"
+
+
+def is_note(path: str) -> bool:
+    return path.startswith((NOTES, NOTES_SANITIZED))
 
 
 def main() -> int:
@@ -108,7 +118,7 @@ def main() -> int:
             return None
         newest = asps[0]["asp_id"]
         listed = file_access(newest).get("value") or []
-        return newest if any(f.get("path", "").startswith(NOTES) and f.get("write")
+        return newest if any(is_note(f.get("path", "")) and f.get("write")
                              for f in listed) else None
 
     # Unlike the demo agent's, this agent's evidence never settles: every
@@ -123,7 +133,7 @@ def main() -> int:
     print(f"      observed_file_access {files.get('status')}: {len(listed)} listed, "
           f"{sum(1 for f in listed if f.get('write'))} written; note: {files.get('note')!r}")
     print(f"      written under {NOTES}: "
-          f"{sorted(f['path'] for f in listed if f.get('path', '').startswith(NOTES) and f.get('write'))}")
+          f"{sorted(f['path'] for f in listed if is_note(f.get('path', '')) and f.get('write'))}")
 
     version = api(base, f"/api/asps/{baseline}/lock", token, {"version": f"ci-{time.time_ns()}"})
     api(base, f"/api/alignments/{version['alignment_version_id']}/switch", token, {})
