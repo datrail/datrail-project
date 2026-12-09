@@ -31,7 +31,7 @@ filesystem and `no-new-privileges`.
 | | Enforced by | Kept by the code only |
 | --- | --- | --- |
 | Start, stop, change or exec into a container | `docker-proxy`, for the sensors: any write is refused (403), any read but the ones above gets 404, and only the agent's container can be inspected (any container, for an OpenShell sandbox, whose container name OpenShell chooses) | `railmon-scan`, which still mounts the socket itself: since RailMon's rule pack 16 it only inspects, and runs nothing in the agent's container |
-| Keep a file's contents, or a value served to the agent | | `railmon-files` reads a file the agent wrote, matches it and drops it; `content-data` holds keyed digests only. `RAIL_FILE_CONTENT=off` turns the read off |
+| Keep the contents of a file the agent wrote | | `railmon-files` reads it, matches it against the served values and drops it. `content-data` holds the install key, a keyed digest of each served value (not the value) and which served fields each file holds; with the key beside them, a reader of that volume can test a guessed value. `RAIL_FILE_CONTENT=off` turns the read off |
 | Listen on another interface | The `127.0.0.1` port binding | |
 | Gain a privilege after start (the sensors, `railmon-scan`, `docker-proxy`) | `no-new-privileges` | |
 
