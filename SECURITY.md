@@ -47,7 +47,8 @@ namespace) to load their eBPF probes and follow the agent's processes, and
 railmon-scan mounts the Docker socket; that is assumed. docker-proxy limits
 what the probes ask Docker; with those capabilities it is no wall against a
 probe that is itself compromised. A request that gets past its read-only
-allow-list is in scope.
+allow-list is in scope. [docs/permissions.md](docs/permissions.md) lists
+what each container is allowed and why.
 
 ## What the stack does and does not protect
 

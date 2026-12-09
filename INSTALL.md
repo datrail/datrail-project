@@ -29,7 +29,8 @@ RailDash listens on `127.0.0.1` only.
   `docker-proxy`, which lets them look up the agent's container and nothing
   else; that limits what they ask, not what a compromised probe could do. The
   comments at the top of [docker-compose.yml](docker-compose.yml) say what
-  each container is allowed.
+  each container is allowed, and [docs/permissions.md](docs/permissions.md)
+  puts it on one page for a security review.
 - **On Windows, a WSL2 distro with Docker in it.** Either install Docker
   Engine inside the distro, or use Docker Desktop with WSL integration on for
   that distro (Settings → Resources → WSL integration); the
