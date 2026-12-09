@@ -24,3 +24,6 @@ services:
       RAIL_LISTEN_FILE: ""
       RAIL_FILES_FILE: ""
       RAIL_OBSERVED_FILE: ""
+      # Off: with railmon-files not running there is no file content to
+      # read, and the ASP lists no file_content input it never had.
+      RAIL_FILE_CONTENT: "off"

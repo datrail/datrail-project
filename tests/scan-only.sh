@@ -97,6 +97,8 @@ sensors = ("observed_destinations", "observed_listeners", "observed_file_access"
 wrong = [f"{name} {status.get(name)}" for name in sensors if status.get(name) != "BLIND"]
 if wrong:
     sys.exit("FAIL  without the sensors these must read BLIND, never an answer: " + ", ".join(wrong))
+if "file_content" in (bundle.get("inputs_attempted") or {}):
+    sys.exit("FAIL  scan-only.yml turns RAIL_FILE_CONTENT off, yet the bundle lists a file_content input")
 if status.get("system_info") != "ANSWERED":
     sys.exit(f"FAIL  the scan itself didn't answer system_info: {status.get('system_info')}")
 answered = sorted(name for name, s in status.items() if s == "ANSWERED")
