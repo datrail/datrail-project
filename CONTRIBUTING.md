@@ -29,8 +29,9 @@ does breaks an install silently.
 - **Install steps that run.** Every command a guide gives is one CI runs:
   the quick start, watching your own agent, the published images,
   `install.sh` against an agent that is already running, and `install.sh`'s
-  upgrade on both image stores, overlay2 and containerd (`stack.yml`'s jobs
-  `install`, `own-agent`, `published`, `existing-agent` and `upgrade`). A
+  upgrade on both image stores, overlay2 and containerd, and scan only
+  (`stack.yml`'s jobs `install`, `own-agent`, `published`, `existing-agent`,
+  `upgrade` and `scan-only`). A
   new or changed step comes with the test that runs it.
 - **Local by default.** RailDash binds to `127.0.0.1`. Nothing here exposes
   the stack beyond the host unless the user asks for it.

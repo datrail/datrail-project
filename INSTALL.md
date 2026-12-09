@@ -123,6 +123,30 @@ A minute or two after `docker compose up -d`:
 The README's [drift walkthrough](README.md#what-you-see-in-raildash) shows the
 rest.
 
+### Scan only, before granting eBPF
+
+The three sensors are the only services with the `BPF`, `PERFMON` and
+`SYS_ADMIN` capabilities. To see your agent's ASP before you grant those,
+start RailDash and `railmon-scan` alone:
+
+```bash
+docker compose -f docker-compose.yml -f scan-only.yml \
+  up -d --no-deps raildash railmon-scan demo-agent
+```
+
+For your own agent, set `AGENT_CONTAINER` as in [Watch your own
+agent](#watch-your-own-agent) and leave `demo-agent` out. Without the
+repository, download `scan-only.yml` beside `docker-compose.yml` first:
+`curl -fsSLO https://raw.githubusercontent.com/datrail/datrail-project/master/scan-only.yml`. `railmon-scan` still
+runs in the host's PID namespace with `SYS_PTRACE` and mounts the Docker
+socket, as above. The ASP has everything the scan reads from the agent's
+container and configuration. `observed_destinations`, `observed_listeners`
+and `observed_file_access` read BLIND (not watched), never "none", and the
+dashboard shows no interactions: calls, listeners and file opens need the
+sensors. When you're ready, `docker compose up -d` starts the rest. Lock your
+baseline after that, since a baseline locked in scan-only mode reads the
+sensors' first lists as drift.
+
 ### Stop and reset
 
 ```bash
@@ -551,8 +575,11 @@ checks the walkthrough above end to end
 follows [Watch your own agent](#watch-your-own-agent) with a `my-agent`
 container started after the stack (`STACK_MODE=own-agent`), on Docker's
 containerd image store, the one Docker Desktop uses. A third runs the
-quick start on a native arm64 runner. Before a release, and on any change
-to this page, [`tests/install-walk.sh`](tests/install-walk.sh) walks this
+quick start on a native arm64 runner. Another runs [Scan
+only](#scan-only-before-granting-ebpf) on the pinned images, and checks that
+no container holds `BPF`, `PERFMON` or `SYS_ADMIN` and that the sensors'
+lists read BLIND ([`tests/scan-only.sh`](tests/scan-only.sh)). Before a
+release, and on any change to this page, [`tests/install-walk.sh`](tests/install-walk.sh) walks this
 page itself on fresh x86_64 and arm64 VMs at the default settings: the
 clone, Run it and Verify, Watch your own agent, Stop and reset, Without
 the repository, and Uninstall, each command as this page gives it, and

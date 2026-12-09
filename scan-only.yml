@@ -1,0 +1,29 @@
+# Scan only: see your agent's ASP before you grant DatRail eBPF.
+#
+#   docker compose -f docker-compose.yml -f scan-only.yml \
+#     up -d --no-deps raildash railmon-scan demo-agent
+#
+# (For your own agent, set AGENT_CONTAINER and leave demo-agent out.)
+#
+# Only RailDash and railmon-scan run. The three sensors (railmon-collect,
+# -listen and -files), the only services with the BPF, PERFMON and
+# SYS_ADMIN capabilities, don't start, and neither does docker-proxy, which
+# only they use. railmon-scan is unchanged: the host's PID namespace and
+# SYS_PTRACE, to read the agent's files through /proc/<pid>/root, and the
+# Docker socket, to inspect its container (docker-compose.yml says why).
+#
+# The ASP then has everything the scan reads from the agent's container and
+# configuration, and says what it didn't watch: observed_destinations, observed_listeners and observed_file_access
+# read BLIND, never "none". Calls, listeners and file opens need the
+# sensors, so lock your baseline once the whole stack runs: a baseline
+# locked here would show the sensors' first lists as drift.
+services:
+  railmon-scan:
+    environment:
+      # Empty: the scan reads no probe file, and says so in the ASP.
+      RAIL_LISTEN_FILE: ""
+      RAIL_FILES_FILE: ""
+      RAIL_OBSERVED_FILE: ""
+      # Off: with railmon-files not running there is no file content to
+      # read, and the ASP lists no file_content input it never had.
+      RAIL_FILE_CONTENT: "off"
