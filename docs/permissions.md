@@ -15,9 +15,9 @@ run DatRail where you would run any root service.
 | Container | Allowed | What for |
 | --- | --- | --- |
 | `raildash` | No added capability. Publishes `127.0.0.1:8000` only. Its own volume (`raildash-data`). | The dashboard and the store (SQLite) for everything RailMon delivers. |
-| `railmon-collect` | `BPF`, `PERFMON`, `SYS_ADMIN`, `SYS_PTRACE`; host PID namespace; no limit on locked memory; Docker through `docker-proxy` only. | Its eBPF probe taps the TLS library the agent's processes use (a loaded libssl, or one built into the binary, as Node's is), for the agent's container only (or the processes `COLLECT_TARGET` names). `SYS_ADMIN` also reads the agent's memory maps to find that library; `SYS_PTRACE` follows an agent that runs as another user. |
+| `railmon-collect` | `BPF`, `PERFMON`, `SYS_ADMIN`, `SYS_PTRACE`; host PID namespace; no limit on locked memory; Docker through `docker-proxy` only. | Its eBPF probe taps the TLS library the agent's processes use (a loaded libssl, or one built into the binary, as Node's is), for the agent's container only (or the processes `COLLECT_TARGET` names). `SYS_ADMIN` also reads the agent's memory maps to find that library; `SYS_PTRACE` follows an agent that runs as another user. With `RAIL_FILE_CONTENT` on it keeps a keyed digest of each value served to the agent, never the value, in the `content-data` volume it shares with `railmon-files` (read-only to `railmon-scan`). |
 | `railmon-listen` | The same as `railmon-collect`, plus the kernel's tracing folder read-only. | Records each socket the agent opens to accept traffic. |
-| `railmon-files` | The same as `railmon-listen`. | Records the first time each of the agent's processes opens a file to read, write or run: the path and the access. |
+| `railmon-files` | The same as `railmon-listen`. | Records the first time each of the agent's processes opens a file to read, write or run: the path and the access. With `RAIL_FILE_CONTENT` on (the default, off while `RAIL_CENTER_URL` is set) it also reads each file the agent writes, through the agent's root, and keeps only which served fields it holds; the content is dropped after the match. |
 | `railmon-scan` | `SYS_PTRACE`; host PID namespace; the Docker socket, mounted directly. | Reads the agent's own files through `/proc/<pid>/root`, inspects its container and asks the MCP server the agent's `AGENT_MCP_NAME` and `AGENT_MCP_URL` name, if set, for its tools, then builds the evidence bundle. |
 | `docker-proxy` | The Docker socket. Its own network, which only the three sensors join; no published port. | Answers the sensors' few Docker reads (ping, version, listing containers, inspecting the agent's container). |
 | `demo-agent` | Nothing added. | A stand-in agent for a first run; replaced by yours. |
@@ -31,7 +31,7 @@ filesystem and `no-new-privileges`.
 | | Enforced by | Kept by the code only |
 | --- | --- | --- |
 | Start, stop, change or exec into a container | `docker-proxy`, for the sensors: any write is refused (403), any read but the ones above gets 404, and only the agent's container can be inspected (any container, for an OpenShell sandbox, whose container name OpenShell chooses) | `railmon-scan`, which still mounts the socket itself: since RailMon's rule pack 16 it only inspects, and runs nothing in the agent's container |
-| Read a file's contents in `railmon-files` | | Paths and access only |
+| Keep a file's contents, or a value served to the agent | | `railmon-files` reads a file the agent wrote, matches it and drops it; `content-data` holds keyed digests only. `RAIL_FILE_CONTENT=off` turns the read off |
 | Listen on another interface | The `127.0.0.1` port binding | |
 | Gain a privilege after start (the sensors, `railmon-scan`, `docker-proxy`) | `no-new-privileges` | |
 
