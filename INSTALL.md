@@ -217,9 +217,10 @@ cd ~/datrail && COMPOSE_PROFILES=openshell docker compose down -v --remove-orpha
 It stops and removes the containers the current `docker-compose.yml`
 declares, the OpenShell collector among them if it ran (that is what the
 profile is for) and any container only an older `docker-compose.yml`
-declared; the six volumes the current file declares (RailDash's database
+declared; the seven volumes the current file declares (RailDash's database
 and token, the three sensors' state, the file-content state `railmon-collect`
-and `railmon-files` share, and the OpenShell collector's); the
+and `railmon-files` share, the OpenShell collector's, and the empty one that
+holds the place of a sanitization policy directory); the
 images it ran;
 and then the whole directory. The `&&` stops the command at the first
 failure, so the directory stays if the stack could not be removed. For a clone, run `make clean` ([Stop and
@@ -238,6 +239,12 @@ What is left afterwards, and how to remove it:
   after the directory, so put yours there if it isn't `datrail`), and
   `docker volume rm` removes each whose name ends in `_captures` or
   `_raildash-db`.
+- **The empty `sanitize-policy` volume**, if the stack first ran without
+  `RAIL_SANITIZE_POLICY_DIR` and you set it later
+  ([Sanitization](#sanitization)): with the variable set no service uses
+  that volume, so `down -v` passes it by. `docker volume rm
+  datrail_sanitize-policy` removes it (the project is named after the
+  directory, so put yours there if it isn't `datrail`).
 - **Images of DatRail versions this machine ran before**, after an update by
   hand, a skipped release or a stack run from another directory ([Stop and
   reset](#stop-and-reset); `install.sh`'s own update removes the previous
@@ -600,6 +607,9 @@ All are optional.
 | `SCAN_INTERVAL` | `60` | Seconds between scans. |
 | `RAIL_FILE_CONTENT` | `on` | Whether RailMon names the *served fields* a file the agent writes holds: fields of responses the agent received (a customer's `email` from a `GET` to your CRM) whose values appear in the file. RailMon keeps a keyed digest of each value served, never the value, and drops a file's content once matched. RailDash's saved-files rule then flags a file holding a field it didn't hold before. Off while `RAIL_CENTER_URL` is set (Rail Center doesn't take the fields yet). `off` turns it off. |
 | `RAIL_HOST_ID` | `datrail-local` | The name of this machine in every evidence bundle. |
+| `RAIL_OWNER` | unset | Who answers for this agent, as `owner` in every evidence bundle. Unset, the scan reads a `RAIL_OWNER` in the agent's own environment, and with neither a bundle has no owner (see [Sanitization](#sanitization)). |
+| `RAIL_SANITIZE` | on | `off` turns sanitization off: evidence bundles then leave as collected (see [Sanitization](#sanitization)). |
+| `RAIL_SANITIZE_POLICY_DIR` | unset | A directory, by its full path, that holds a sanitization policy file of your own, `sanitize.json` (see [Sanitization](#sanitization)). Unset, RailMon's default policy applies. |
 | `RAIL_CENTER_URL` | unset | A Rail Center to send every evidence bundle to as well (see [Sending bundles to Rail Center](#sending-bundles-to-rail-center)). Unset, no bundle leaves this machine. |
 | `RAIL_AUTH_MODE`, `RAIL_AUTH_TOKEN`, `RAIL_AUTH_AUDIENCE` | `none` | The credential `railmon-scan` presents to Rail Center. Used only with `RAIL_CENTER_URL`. |
 | `RAILDASH_PORT` | `8000` | The local port RailDash is published on (always on `127.0.0.1`). |
@@ -612,6 +622,64 @@ All are optional.
 | `OPENSHELL_CONFIG_DIR` | `$HOME/.config/openshell` | The OpenShell CLI's configuration, which the opt-in `openshell-collector` mounts read-only (see [An agent in an OpenShell sandbox](#an-agent-in-an-openshell-sandbox)). |
 | `OPENSHELL_SANDBOX` | the name in `AGENT_CONTAINER=openshell:<sandbox>` | The sandbox `openshell-collector` reads. |
 | `OPENSHELL_INTERVAL` | `60` | Seconds between `openshell-collector`'s polls (5 to 3600). |
+
+### Sanitization
+
+`railmon-scan` sanitizes every evidence bundle before it posts it to
+RailDash or sends it to a Rail Center, with nothing to set up:
+
+- A login name is replaced by a pseudonym, `[pseudonym:<class>:<tag>]`,
+  and so is the user's part of a home path (`/home/<user>/…`,
+  `/Users/<user>/…`). The same name gives the same pseudonym in every scan,
+  so RailDash still compares one scan with the next. `root` and a numeric
+  uid stay as they are.
+- A git name or email the scan finds is removed.
+- `owner` is the value of `RAIL_OWNER`, yours or one in the agent's own
+  environment, or absent. No git email or login name is put there.
+
+So in RailDash an ASP shows `[pseudonym:account:…]` where the agent's user
+stood, and `/home/[pseudonym:path-user:…]/…` for a path under its home
+directory. Everything else in a bundle is as collected: container names,
+images, hostnames, destinations, ports and the rest of each path. It covers
+evidence bundles only: the calls `railmon-collect` captures are not
+sanitized. [RailMon's scanner README](https://github.com/datrail/railmon/blob/master/tools/scan/README.md#sanitization)
+has the rules and everything that is not covered.
+
+A pseudonym is a hash of the name, made with no key, so a name has the same
+pseudonym on every machine. It keeps scans comparable and keeps the name
+out of plain sight. It does not hide a name from someone who can guess it.
+Where that matters, a policy file of your own (below) can have login names
+removed and not replaced, with `"remove"` where the example has `"keep"`.
+
+`docker compose logs railmon-scan` has a line the scan writes as it starts:
+whether sanitization is on, and which policy is in force.
+`RAIL_SANITIZE=off` in `.env` turns sanitization off. Any other value than
+`on` or `off` stops every scan, and that log says so.
+
+The rules above are RailMon's default policy. To change one, write a policy
+file named `sanitize.json` in a directory of its own and name that
+directory, by its full path, in `.env`:
+
+```bash
+mkdir -p ~/datrail-policy
+echo '{ "schema_version": "1.0", "classes": { "account": "keep", "path-user": "keep" } }' > ~/datrail-policy/sanitize.json
+echo "RAIL_SANITIZE_POLICY_DIR=$HOME/datrail-policy" >> .env
+docker compose up -d
+```
+
+This one keeps login names as they are. A class the file does not name
+keeps the default policy's action. `railmon-scan` mounts the directory
+read-only and reads the file again at every scan, so an edit takes effect
+at the next one. A file it cannot use stops every scan, and its log says
+why.
+[RailMon's scanner README](https://github.com/datrail/railmon/blob/master/tools/scan/README.md#sanitization)
+lists the classes and the actions each can take.
+
+A baseline compares only with scans made under the same settings. After
+changing `RAIL_SANITIZE` or a class's action in a policy file, ASPs show
+Comparison unavailable, reason `CONTRACT_MISMATCH`, until you lock a new
+baseline. The upgrade to the first version that sanitizes is one such
+change (see [Troubleshooting](#troubleshooting)).
 
 ### The RailDash token
 

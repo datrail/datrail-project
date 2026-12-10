@@ -59,7 +59,9 @@ what each container is allowed and why.
 - **Captured data is not sanitised.** Credential headers are stripped before
   anything leaves RailMon, but request and response bodies are kept as
   captured. Treat the stack's volumes and anything exported from RailDash
-  as being as sensitive as the agent's own traffic.
+  as being as sensitive as the agent's own traffic. Evidence bundles are
+  another matter: RailMon's sanitization is on for them by default
+  (INSTALL.md, Sanitization), and it does not touch what is captured.
 - **RailDash's write token keeps out other hosts and web pages, not local
   users.** RailDash refuses a request whose `Host` names another site, so a
   web page can't read the token by pointing its own name at this machine
