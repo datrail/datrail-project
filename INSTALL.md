@@ -642,7 +642,7 @@ stood, and `/home/[pseudonym:path-user:…]/…` for a path under its home
 directory. Everything else in a bundle is as collected: container names,
 images, hostnames, destinations, ports and the rest of each path. It covers
 evidence bundles only: the calls `railmon-collect` captures are not
-sanitized. [RailMon's scanner README](https://github.com/datrail/railmon/blob/master/tools/scan/README.md#sanitization)
+sanitized. [RailMon's scanner README](https://github.com/datrail/railmon/blob/master/app/scan/README.md#sanitization)
 has the rules and everything that is not covered.
 
 A pseudonym is a hash of the name, made with no key, so a name has the same
@@ -672,7 +672,7 @@ keeps the default policy's action. `railmon-scan` mounts the directory
 read-only and reads the file again at every scan, so an edit takes effect
 at the next one. A file it cannot use stops every scan, and its log says
 why.
-[RailMon's scanner README](https://github.com/datrail/railmon/blob/master/tools/scan/README.md#sanitization)
+[RailMon's scanner README](https://github.com/datrail/railmon/blob/master/app/scan/README.md#sanitization)
 lists the classes and the actions each can take.
 
 A baseline compares only with scans made under the same settings. After
