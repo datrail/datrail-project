@@ -496,14 +496,14 @@ recreated sandbox.
 ## Images
 
 Each component runs a fixed published tag from `ghcr.io/datrail`, pinned in
-`docker-compose.yml` by its digest too (`0.1.0-m24@sha256:…`), so the image
+`docker-compose.yml` by its digest too (`0.1.0-m25@sha256:…`), so the image
 that runs is the one this file names even if a tag were moved. RailMon and
 RailDash carry their own tags:
 
 | Component | Image |
 | --- | --- |
-| RailMon | `ghcr.io/datrail/railmon:0.1.0-m24` |
-| RailDash | `ghcr.io/datrail/raildash:0.2.0-rc.24` |
+| RailMon | `ghcr.io/datrail/railmon:0.1.0-m25` |
+| RailDash | `ghcr.io/datrail/raildash:0.2.0-rc.25` |
 
 `docker compose up -d` pulls them the first time. A newer version of this
 file pins newer tags; `git pull` (or download the file again) and run
@@ -616,7 +616,7 @@ All are optional.
 | `RAILDASH_ALLOWED_HOSTS` | unset | Names RailDash answers to besides `localhost` (and names under it), `raildash` and IP addresses, comma-separated, e.g. `host.docker.internal` for a RailMon in a container on Docker Desktop. A request whose `Host` names anything else gets 400, so a web page can't reach RailDash by pointing its own name at this machine. `*` turns the check off. |
 | `RAILDASH_BODY_KINDS` | on | Whether the Data Guardrail tells a real upload (a file, a large or unknown body) from a POST that only passes a few parameters, such as a search query. `off` reads every request body as an upload. |
 | `RAILDASH_TOKEN` | unset | RailDash's local write token, if you want to choose it (see below): at least 16 characters of `A-Z a-z 0-9 - _ . ~ + / =`, or RailDash does not start. |
-| `RAILMON_IMAGE`, `RAILDASH_IMAGE` | `ghcr.io/datrail/railmon:0.1.0-m24`, `ghcr.io/datrail/raildash:0.2.0-rc.24` | The image each component runs; the defaults are pinned by their digests too (see [Images](#images)). |
+| `RAILMON_IMAGE`, `RAILDASH_IMAGE` | `ghcr.io/datrail/railmon:0.1.0-m25`, `ghcr.io/datrail/raildash:0.2.0-rc.25` | The image each component runs; the defaults are pinned by their digests too (see [Images](#images)). |
 | `RAILMON_SRC`, `RAILDASH_SRC` | the GitHub repositories | Where to build each image from, when you build (see [Build from source](#build-from-source)). |
 | `DEMO_INTERVAL` | `30` | Seconds between the demo agent's calls. |
 | `OPENSHELL_CONFIG_DIR` | `$HOME/.config/openshell` | The OpenShell CLI's configuration, which the opt-in `openshell-collector` mounts read-only (see [An agent in an OpenShell sandbox](#an-agent-in-an-openshell-sandbox)). |
@@ -641,7 +641,7 @@ So in RailDash an ASP shows `[pseudonym:account:…]` where the agent's user
 stood, and `/home/[pseudonym:path-user:…]/…` for a path under its home
 directory. Everything else in a bundle is as collected: container names,
 images, hostnames, destinations, ports and the rest of each path.
-[RailMon's scanner README](https://github.com/datrail/railmon/blob/master/tools/scan/README.md#sanitization)
+[RailMon's scanner README](https://github.com/datrail/railmon/blob/master/app/scan/README.md#sanitization)
 has the rules and everything that is not covered.
 
 `railmon-collect` sanitizes one kind of call it captures, a conversation
@@ -711,7 +711,7 @@ conversations with a model as captured, and leaves evidence bundles
 sanitized. `"person": "keep"` among the `classes` has it leave the four
 personal kinds and still replace a key; it also keeps the git name and
 email in a bundle.
-[RailMon's scanner README](https://github.com/datrail/railmon/blob/master/tools/scan/README.md#sanitization)
+[RailMon's scanner README](https://github.com/datrail/railmon/blob/master/app/scan/README.md#sanitization)
 lists the classes and the actions each can take.
 
 A baseline compares cleanly only with scans made under the same settings.
