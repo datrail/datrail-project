@@ -608,7 +608,7 @@ All are optional.
 | `RAIL_FILE_CONTENT` | `on` | Whether RailMon names the *served fields* a file the agent writes holds: fields of responses the agent received (a customer's `email` from a `GET` to your CRM) whose values appear in the file. RailMon keeps a keyed digest of each value served, never the value, and drops a file's content once matched. RailDash's saved-files rule then flags a file holding a field it didn't hold before. Off while `RAIL_CENTER_URL` is set (Rail Center doesn't take the fields yet). `off` turns it off. |
 | `RAIL_HOST_ID` | `datrail-local` | The name of this machine in every evidence bundle. |
 | `RAIL_OWNER` | unset | Who answers for this agent, as `owner` in every evidence bundle. Unset, the scan reads a `RAIL_OWNER` in the agent's own environment, and with neither a bundle has no owner (see [Sanitization](#sanitization)). |
-| `RAIL_SANITIZE` | on | `off` turns sanitization off: evidence bundles then leave as collected (see [Sanitization](#sanitization)). |
+| `RAIL_SANITIZE` | on | `off` turns sanitization off: evidence bundles then leave as collected, and conversations with a model as captured (see [Sanitization](#sanitization)). |
 | `RAIL_SANITIZE_POLICY_DIR` | unset | A directory, by its full path, that holds a sanitization policy file of your own, `sanitize.json` (see [Sanitization](#sanitization)). Unset, RailMon's default policy applies. |
 | `RAIL_CENTER_URL` | unset | A Rail Center to send every evidence bundle to as well (see [Sending bundles to Rail Center](#sending-bundles-to-rail-center)). Unset, no bundle leaves this machine. |
 | `RAIL_AUTH_MODE`, `RAIL_AUTH_TOKEN`, `RAIL_AUTH_AUDIENCE` | `none` | The credential `railmon-scan` presents to Rail Center. Used only with `RAIL_CENTER_URL`. |
@@ -640,10 +640,33 @@ RailDash or sends it to a Rail Center, with nothing to set up:
 So in RailDash an ASP shows `[pseudonym:account:…]` where the agent's user
 stood, and `/home/[pseudonym:path-user:…]/…` for a path under its home
 directory. Everything else in a bundle is as collected: container names,
-images, hostnames, destinations, ports and the rest of each path. It covers
-evidence bundles only: the calls `railmon-collect` captures are not
-sanitized. [RailMon's scanner README](https://github.com/datrail/railmon/blob/master/tools/scan/README.md#sanitization)
+images, hostnames, destinations, ports and the rest of each path.
+[RailMon's scanner README](https://github.com/datrail/railmon/blob/master/tools/scan/README.md#sanitization)
 has the rules and everything that is not covered.
+
+`railmon-collect` sanitizes one kind of call it captures, a conversation
+with a model, before it sends the record to RailDash:
+
+- An email address, a phone number, a US social security number and a card
+  number are replaced by `[redacted:person]` in what was written in the
+  conversation: the messages, the system prompt, a tool's result and the
+  model's reply.
+- A vendor's API key is replaced by `[redacted:credential]` in every string
+  of the conversation, a tool call's arguments included, but for the two
+  things named below that are not read at all.
+
+So in RailDash an interaction with a model shows those markers where the
+values stood. Every other call is sent as captured. In a conversation, so
+are a streamed reply (what it said is sanitized when the agent sends it
+back as history in its next request) and a tool call's arguments but for a
+key, so the recipient of a message stays the recipient RailDash lists. Two
+things in a conversation are not read at all: the tool definitions the
+request carries, and encoded data such as an image.
+[RailMon's README](https://github.com/datrail/railmon/blob/master/README.md#sanitized-conversation-text)
+says which calls and which text, and
+[its SECURITY.md](https://github.com/datrail/railmon/blob/master/SECURITY.md)
+what the rules do not find: a name or a postal address, for one, and any
+value written in a form no rule reads.
 
 A pseudonym is a hash of the name, made with no key, so a name has the same
 pseudonym on every machine. It keeps scans comparable and keeps the name
@@ -653,8 +676,15 @@ removed and not replaced, with `"remove"` where the example has `"keep"`.
 
 `docker compose logs railmon-scan` has a line the scan writes as it starts:
 whether sanitization is on, and which policy is in force.
-`RAIL_SANITIZE=off` in `.env` turns sanitization off. Any other value than
-`on` or `off` stops every scan, and that log says so.
+`docker compose logs railmon-collect` has the collector's, which also says
+whether conversation text is sanitized. `RAIL_SANITIZE=off` in `.env` turns
+sanitization off for both. Any other value than `on` or `off` stops every
+scan and the collector, and those logs say so.
+
+If one of the collector's rules cannot run on a record, the collector exits
+rather than send the record as captured, and its log names the rule and the
+record. It is started again and goes on with the calls that follow; the
+record it stopped on is not sent.
 
 The rules above are RailMon's default policy. To change one, write a policy
 file named `sanitize.json` in a directory of its own and name that
@@ -671,15 +701,26 @@ This one keeps login names as they are. A class the file does not name
 keeps the default policy's action. `railmon-scan` mounts the directory
 read-only and reads the file again at every scan, so an edit takes effect
 at the next one. A file it cannot use stops every scan, and its log says
-why.
+why. `railmon-collect` mounts the same directory and reads the file as it
+starts, so after an edit run `docker compose restart railmon-collect`; a
+file it cannot use stops the collector, and its log says why.
+
+Two members of the file are for conversation text.
+`"free_text_detection": { "enabled": false }` has `railmon-collect` send
+conversations with a model as captured, and leaves evidence bundles
+sanitized. `"person": "keep"` among the `classes` has it leave the four
+personal kinds and still replace a key; it also keeps the git name and
+email in a bundle.
 [RailMon's scanner README](https://github.com/datrail/railmon/blob/master/tools/scan/README.md#sanitization)
 lists the classes and the actions each can take.
 
-A baseline compares only with scans made under the same settings. After
-changing `RAIL_SANITIZE` or a class's action in a policy file, ASPs show
-Comparison unavailable, reason `CONTRACT_MISMATCH`, until you lock a new
-baseline. The upgrade to the first version that sanitizes is one such
-change (see [Troubleshooting](#troubleshooting)).
+A baseline compares cleanly only with scans made under the same settings.
+After changing `RAIL_SANITIZE` or a class's action in a policy file, lock a
+new baseline: each value the change touches is written another way, and
+RailDash reads it, and what the bundle says of its policy, as drift until
+you do. The upgrade to the first version that sanitizes also moves the rule
+pack, so ASPs then show Comparison unavailable, reason `CONTRACT_MISMATCH`,
+until a new baseline is locked (see [Troubleshooting](#troubleshooting)).
 
 ### The RailDash token
 
