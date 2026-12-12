@@ -62,7 +62,7 @@
 # Compose builds services in parallel, and on Docker Desktop's containerd
 # image store a second build of the same image name fails.
 x-railmon: &railmon
-  image: ${RAILMON_IMAGE:-ghcr.io/datrail/railmon:0.1.0-m25@sha256:00032e874fdcc80cf21d9235dab1b59589e58b4b5ffa7dc7f68e4b482fc0e20b}
+  image: ${RAILMON_IMAGE:-ghcr.io/datrail/railmon:0.1.0-m26@sha256:ab4c2637c6caec6ffe6ba55fc0e70fb8d9228ab3d90472fbb3c4a904aed41414}
   restart: unless-stopped
 
 # The three sensors: the capabilities their eBPF probes need instead of
@@ -242,7 +242,7 @@ services:
     pid: host
     cap_add: [SYS_PTRACE]
     # It still mounts the Docker socket itself rather than docker-proxy,
-    # though the pinned RailMon (rule pack 24) only inspects. Until the scan
+    # though the pinned RailMon (rule pack 25) only inspects. Until the scan
     # moves behind the proxy, this socket is root-equivalent on the host too.
     # /.rail, where it writes each bundle, is in memory: it starts empty
     # after a restart, as it already did after a recreate.
