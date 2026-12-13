@@ -121,8 +121,8 @@ A minute or two after `docker compose up -d`:
   RailMon rescans every minute,
   but a new ASP appears only when a scan finds something new.
 
-The README's [drift walkthrough](README.md#what-you-see-in-raildash) shows the
-rest.
+The README's [drift step](README.md#what-you-see-in-raildash) and the
+[demo runbook](docs/demo/DEMO_RUNBOOK.md) show the rest.
 
 ### Scan only, before granting eBPF
 

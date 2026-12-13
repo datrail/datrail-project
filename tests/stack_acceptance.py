@@ -21,8 +21,8 @@ then, driving RailDash's own HTTP routes the way the dashboard does:
    that opens it is a new process reading files of its own before it
    listens, so a scan in between may deliver an ASP that drifted on
    observed_file_access alone; any other new ASP must be ALIGNED;
-5. the Data Guardrail (DR-184 M4, the design's §6 step 4), in the README's
-   order, after the drift step: adopting the unedited proposal from that
+5. the Data Guardrail (DR-184 M4, the design's §6 step 4), in the demo
+   runbook's order (A4), after the drift step: adopting the unedited proposal from that
    baseline is Violated by exactly the agent's own listener on 8443 and the
    port the drift step opened. The proposal allows exactly the
    --proposal-allows listeners (OpenShell's DNS, DR-247), and no other port.
@@ -523,7 +523,7 @@ def main() -> int:
         "port the drift step opened",
         first, exact=True,
     )
-    # The README's click: Allow all on the ports.
+    # The runbook's A4 click: Allow all on the ports.
     guard.allow_all("service_ports", ports)
     versions = [v["guardrail"]["version"] for v in guard.detail()["versions"]]
     if sorted(versions) != ["g1", "g2"]:
@@ -593,7 +593,7 @@ def main() -> int:
     methods = wait_for("the demo client's MCP GET stream and session DELETE are captured",
                        mcp_stream_and_delete, 180)
     print(f"      methods captured on /mcp: {sorted(m for m in methods if m)}")
-    # The README's last line: what each rule then reads. Checked again after
+    # The runbook's A5: what each rule then reads. Checked again after
     # a few scan intervals: rows stay until acknowledged, so a row the Python
     # commands' scans bring late (a bytecode cache the proposal didn't
     # allow), or one an MCP GET or DELETE made, would still be in that

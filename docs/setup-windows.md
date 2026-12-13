@@ -253,7 +253,7 @@ docker exec datrail-demo-agent sh -c 'mkdir -p /data && echo report > /data/repo
 
 Within a minute or two the agent reads **Violated**, with `/data/report.zip` under **Saved files**.
 
-From the same panel you can edit the rules, switch to an earlier version, or turn the guardrail off. [What you see in RailDash](../README.md#what-you-see-in-raildash) goes further: uploads, calls to unknown hosts, and what each tool may do with data.
+From the same panel you can edit the rules, switch to an earlier version, or turn the guardrail off. [The demo runbook](demo/DEMO_RUNBOOK.md#a5-violations-2-minutes) goes further: uploads, calls to unknown hosts, and what each tool may do with data.
 
 ## Using DatRail day to day
 
