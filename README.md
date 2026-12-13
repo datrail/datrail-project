@@ -18,13 +18,22 @@ on your own machine with one command, and links to every component.
 
 ## Quick start
 
-DatRail runs on Linux (x86_64 or arm64), on Windows with WSL2, and on a Mac
-with Docker Desktop. It needs Docker with Compose v2 and a Linux kernel with
-BTF (`/sys/kernel/btf/vmlinux` exists); on Windows and on a Mac, that kernel
-is the one inside WSL2 or Docker Desktop. With Docker Desktop, DatRail watches
-agents in containers only, and an agent in an NVIDIA OpenShell sandbox needs
-native Linux. [INSTALL.md](INSTALL.md#platform-support) says what each
-platform can watch.
+DatRail runs on Linux, on Windows with WSL2, and on a Mac with Docker Desktop:
+
+| Your computer | Does DatRail work? | What it can watch |
+| --- | --- | --- |
+| Linux, Intel/AMD (x86_64) or ARM (arm64) | Yes | Agents in containers; for an agent outside one, its calls only (with `COLLECT_TARGET`) |
+| Windows (Intel/AMD), WSL2 with Docker Engine installed in the distro | Yes | Agents in containers; for an agent directly in your WSL distro, its calls only (with `COLLECT_TARGET`) |
+| Windows (Intel/AMD), WSL2 with Docker Desktop | Yes, for agents in containers | Agents running in Docker containers |
+| Mac with an Intel chip, Docker Desktop | Yes, for agents in containers (CI runs it weekly with Colima) | Agents running in Docker containers |
+| Mac with Apple Silicon, Docker Desktop | Yes, for agents in containers | Agents running in Docker containers |
+
+Run your agent in a container to watch it fully: outside one, DatRail sees
+its calls but not the ports it listens on or the files it opens. An agent in
+an NVIDIA OpenShell sandbox needs native Linux (x86_64). Every setup needs
+Docker with Compose v2 and a Linux kernel with BTF (`/sys/kernel/btf/vmlinux`
+exists); on Windows and on a Mac, that kernel is the one inside WSL2 or Docker
+Desktop. [INSTALL.md](INSTALL.md#platform-support) has the details.
 
 ```bash
 git clone https://github.com/datrail/datrail-project.git
@@ -61,15 +70,17 @@ hand:
   60 seconds. A scan that finds something new arrives as a new ASP; one that
   finds nothing new adds nothing. **Inspect evidence** shows what it saw: the
   ports the agent listens on, the files it opened, the hosts it called.
-- **Drift.** Once the second ASP is in, lock the newest one as the baseline:
-  it reads **aligned**. Then make the agent open a port it did not have:
+- **Drift.** Once the agent has made a few calls and the second ASP is in
+  (a couple of minutes after start), lock the newest one as the baseline: it
+  reads **aligned**. Then make the agent open a port it did not have:
 
   ```bash
   docker exec -d datrail-demo-agent python3 -m http.server 9000 --bind 127.0.0.1
   ```
 
-  Within a minute the next ASP shows **drift detected**, with the new port
-  under `observed_listeners` and the old and new values side by side.
+  Within a minute the next ASP shows **drift detected**: the new port under
+  `observed_listeners`, the files the new server read under
+  `observed_file_access`, and the old and new values side by side.
 - **Data Guardrail.** With a baseline locked, the panel proposes a guardrail
   from it, every line shown before you **Adopt** it. From then on each ASP
   and each captured request is checked, and anything the baseline never

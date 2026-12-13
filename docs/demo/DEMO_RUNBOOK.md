@@ -470,7 +470,7 @@ COMPOSE_PROFILES=openshell docker compose down -v
 
 ## Short videos
 
-Four videos, each under two minutes, recorded on one machine with this stack. Each one is a slice of this runbook, ending on one sentence:
+Scripts for four videos, each under two minutes, on one machine with this stack. Each is a slice of this runbook, ending on one sentence. They use the demo agent's commands; the videos are meant to run on a real OpenClaw agent (B2), so each step is to be redone as a prompt to that agent:
 
 | Video | Steps | The sentence |
 | --- | --- | --- |
