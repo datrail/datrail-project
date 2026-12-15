@@ -97,7 +97,7 @@ That is a working install.
 
    Within a minute RailDash shows **DRIFT DETECTED**, and `observed_listeners` has gained port 9000. `observed_file_access` changes too, for the files Python opened to start the server.
 
-The rest of the walk (the Data Guardrail, then breaking it) is in the README, [What you see in RailDash](../README.md#what-you-see-in-raildash).
+The rest of the walk (the Data Guardrail, then breaking it) is in [the demo runbook](demo/DEMO_RUNBOOK.md#a4-data-guardrail-2-minutes), from A4.
 
 ## Watch an agent you already run
 

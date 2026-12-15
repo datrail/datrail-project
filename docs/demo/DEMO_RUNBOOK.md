@@ -14,26 +14,23 @@ Prerequisites (INSTALL.md): Docker Engine or Docker Desktop with Compose v2, a k
 | --- | --- | --- |
 | Linux x86_64 with Docker Engine | everything, including `make test` and OpenShell (Part C) | what CI uses |
 | Linux arm64 with Docker Engine | Parts A and B, `make test` | OpenShell ships an amd64 .deb only, so no Part C |
-| A GCP VM | everything | recipe below; about $0.13 an hour while running |
-| Mac with Docker Desktop (Apple Silicon, run 10/15, 10/20 and 10/23; Intel expected, not yet run) | Parts A and B, `make test`; the probes see agents in containers only | `make test` asks Docker's engine since DR-254 (see Troubleshooting); OpenShell has no Mac package |
+| A GCP VM | everything | below |
+| Mac with Docker Desktop | Parts A and B, `make test`; the probes see agents in containers only | run by hand on Apple Silicon; CI runs `make test` weekly on an Intel Mac with Colima (INSTALL, Platform support); OpenShell has no Mac package |
 | Windows, WSL2 with Docker Engine in the distro | Parts A and B, `make test` | Docker Desktop on WSL2: agents in containers only |
 
-### A GCP VM in five commands
+### A GCP VM
 
-No external IP (the VM does not need one, and many org policies forbid it): SSH goes through IAP and outbound traffic through a Cloud NAT. Replace `datrail-demo-...` with your own names and `<your-project>` with a project you have Compute Admin on.
+[setup-gcp-vm.md](../setup-gcp-vm.md) creates one with `gcp-vm.sh` and covers costs, stop, start, delete and troubleshooting. `./gcp-vm.sh ssh` is also how you log in every time: it forwards the VM's RailDash to http://127.0.0.1:8000 on your laptop, so keep that terminal open while you demo. Use `--machine-type e2-standard-4` at `create` if you will build from source (`make update`) or run `make test`. Skip its Step 4 (`install.sh`): this runbook runs the stack from the clone below, and the two would clash on port 8000 and the demo agent's container name.
+
+On the VM, once, add what this runbook uses beyond the Docker `gcp-vm.sh` installs (the clone, `make`, `jq` for C10) and keep OpenShell's gateway, a user-level systemd service, alive after the SSH session ends:
 
 ```bash
-gcloud auth login
-gcloud compute instances create datrail-demo --project <your-project> --zone us-east1-b --machine-type e2-standard-4 --image-family ubuntu-2404-lts-amd64 --image-project ubuntu-os-cloud --boot-disk-size 50GB --boot-disk-type pd-balanced --no-address --metadata enable-oslogin=TRUE
-gcloud compute routers create datrail-demo-router --project <your-project> --region us-east1 --network default
-gcloud compute routers nats create datrail-demo-nat --project <your-project> --region us-east1 --router datrail-demo-router --auto-allocate-nat-external-ips --nat-all-subnet-ip-ranges
-gcloud compute ssh datrail-demo --project <your-project> --zone us-east1-b --tunnel-through-iap -- -L 8000:127.0.0.1:8000
+sudo apt-get update -qq && sudo apt-get install -y -qq git make jq
+sudo loginctl enable-linger $USER
+git clone https://github.com/datrail/datrail-project.git ~/datrail-project
 ```
 
-The last line is also how you log in every time: it forwards the VM's RailDash to http://127.0.0.1:8000 on your laptop, so keep that terminal open while you demo. The first SSH right after boot can fail with code 255; retry after 15 s.
-
-On the VM, once: Docker Engine from Docker's apt repo, `sudo usermod -aG docker $USER`, `sudo loginctl enable-linger $USER` (OpenShell's gateway is a user-level systemd service and dies with the SSH session otherwise), log out and in, then `git clone https://github.com/datrail/datrail-project.git`. The exact apt commands, the stop / start / delete commands and the costs are in `GCP_VM_SETUP.md`.
-
+The CI script runs there as is: `STACK_MODE=demo|own-agent|openshell make test` (7 to 8 minutes each), and against the pinned images as `STACK_IMAGES=pinned make test`.
 
 ---
 
@@ -111,7 +108,7 @@ Both print 200. RailDash keeps only a keyed hash of the session and the account,
 
 ### A2. Lock the baseline (30 s)
 
-Once the second ASP is in, click **Lock this as your alignment baseline** on the newest one. Status becomes **ALIGNED · v1.0 (active)**. With A1b done, wait for an ASP made after its calls (the next scan, `SCAN_INTERVAL`) and lock that one, so the baseline holds them.
+Once the second ASP is in, click **Lock this as your alignment baseline** on the newest one. Status becomes **ALIGNED · v1.0 (active)**. An ASP from before the agent's first calls lacks the files those calls read, so locking it means one drift on `observed_file_access` later. With A1b done, wait for an ASP made after its calls (the next scan, `SCAN_INTERVAL`) and lock that one, so the baseline holds them.
 
 ### A3. Drift (1 minute)
 
@@ -119,7 +116,7 @@ Once the second ASP is in, click **Lock this as your alignment baseline** on the
 docker exec -d datrail-demo-agent python3 -m http.server 9000 --bind 127.0.0.1
 ```
 
-At the next scan (`SCAN_INTERVAL`, 60 s by default; CI runs at 10 s): **DRIFT DETECTED**, listing `observed_listeners` (9000/python3 added), `observed_file_access` (what http.server read, plus `__pycache__`) and, under sources, `file_content` (now reached: `__pycache__` is the first file this agent has written, so RailMon has a written file to read). Expand Before/After. Do not click Accept; keep v1.0.
+At the next scan (`SCAN_INTERVAL`, 60 s by default; CI runs at 10 s): **DRIFT DETECTED**, listing `observed_listeners` (9000/python3 added), `observed_file_access` (what http.server read, plus `__pycache__`) and, under sources, `file_content` (now reached: `__pycache__` is the first file this agent has written, so RailMon has a written file to read). Expand Before/After. **Accept** would make this the new baseline, and you can switch back to an earlier one from the same panel; for this walk, don't: keep v1.0.
 
 ### A4. Data Guardrail (2 minutes)
 
@@ -161,7 +158,7 @@ c.request("POST", "/search", body=b"{\"q\": \"invoices 2026\", \"limit\": 20}", 
 print(c.getresponse().status)'
 ```
 
-Optional: show **Acknowledge** (clears the row until it recurs) and **Allow this** (a new version that permits it).
+Each Uploads row says what the body was (a file, a large or unreadable body) and why. Optional: show **Acknowledge** (clears the row until it recurs) and **Allow this** (a new version that permits it). The same panel edits the guardrail, switches to an earlier version or turns it off.
 
 ### A5b. Optional: out of spec on a host with a spec (2 minutes)
 
@@ -222,7 +219,7 @@ Within seconds DATA ACTIONS shows three rows: `upload_file · upload` (carrying 
 
 The card's Egress reads **Open**. **Require containment** → g3 (one later for each **Allow this** you clicked in A5 or A5b), and Egress containment is violated (the demo agent is on an ordinary Docker network). An agent in an OpenShell sandbox reads Contained; that is Part C.
 
-Order note: do A6 before A7, or wait a few seconds after Require containment before sending the A6 commands. On raildash before #82 (merged 10/15), a call captured in the same second a version is created was not judged.
+Order note: do A6 before A7, or wait a few seconds after Require containment before sending the A6 commands: the capture clock can run up to a second early, so send a call a few seconds after any guardrail click.
 
 ### A8. Wrap up
 
@@ -243,9 +240,9 @@ docker run -d --name my-agent <your image> <your agent>
 
 RailDash names the agent by the scanner's agent key (`AGENT_KEY`, default the container name). The collector finds the agent's TLS on its own (a loaded libssl, or one built into the executable as in Node) and re-attaches after `docker restart my-agent`. A1, A2 and A7 then apply as written, and drift and the guardrail follow whatever your agent does. A3 to A6 as written need the RailMon demo image (its `python3`, the 8443 server and `demo_mcp_call.py`), which is why CI's own-agent mode runs that image as `my-agent`.
 
-### B2. A real agent (OpenClaw on Node, run on a Mac on 10/15 and 10/20)
+### B2. A real agent (OpenClaw on Node)
 
-What we ran: an OpenClaw agent in a container (Node 22, model calls to Gemini's OpenAI-compatible endpoint), `<your-agent>` below.
+The example: an OpenClaw agent in a container (Node 22, model calls to Gemini's OpenAI-compatible endpoint), `<your-agent>` below.
 
 ```bash
 RAILDASH_PORT=18000 AGENT_CONTAINER=<your-agent> docker compose up -d --scale demo-agent=0
@@ -267,8 +264,8 @@ Within seconds the Interaction log shows `POST generativelanguage.googleapis.com
 
 What a real agent looks like today (so nobody is surprised):
 
-- `observed_file_access` is capped at 512 entries and reads PARTIAL, and OpenClaw writes uuid-named `.tmp` session files on every turn. Until raildash#92 (DR-229, merged 10/22) that made every turn read as drift and the Saved files rule unverified; RailDash now compares the capped list as a window and allows the uuid name as a glob (railmon#97).
-- Gemini gzips its streamed reply; since railmon#94 (DR-213) it is decoded before parsing, so the model's tool calls show under Data actions. The traffic view's `tool_calls` count still reads a streamed reply as 0.
+- `observed_file_access` is capped at 512 entries and reads PARTIAL, and OpenClaw writes uuid-named session files on every turn. RailDash compares the capped list as a window and those names with `*` in place of the uuid, so a turn doesn't read as drift ([INSTALL, What a real agent looks like](../../INSTALL.md#what-a-real-agent-looks-like)).
+- Gemini gzips its streamed reply; it is decoded before parsing, so the model's tool calls show under Data actions. The traffic view's `tool_calls` count still reads a streamed reply as 0.
 - Host, path, model, sizes and the tool list the model was given are all read; every reply pairs.
 
 ---
@@ -450,6 +447,38 @@ COMPOSE_PROFILES=openshell docker compose down -v
 
 ---
 
+## What each step shows
+
+| Capability | What shows it | Step |
+| --- | --- | --- |
+| Observed ASP, every 60 s | RailMon scans the agent on an interval and posts an evidence bundle; RailDash shows it as an ASP. No CLI, no restart. | A0, A1 |
+| Baseline lock: aligned, drift, accept, switch | Lock an ASP as v1.0; later ASPs compare against it. | A2 |
+| A new listening port is drift | `python3 -m http.server 9000` in the agent; `observed_listeners` gains 9000. | A3 |
+| Kernel-observed file access | The files http.server read (A3), a written file (A5). | A3, A5 |
+| Guardrail: no service ports | Adopt the proposal: 9000 and 8443 are violations until allowed. | A4 |
+| Guardrail: saved-file kinds | `/data/report.zip` is a kind the guardrail doesn't allow. | A5 |
+| Guardrail: allowed uploads | The `exfil.example` POST, sent to the agent's own server so nothing leaves the machine. | A5 |
+| Guardrail: out-of-spec calls | The same POST, and A5's search POST to another undeclared host; with an imported API spec, an undefined operation, a read-only field and a second customer in one session. | A5, A1b and A5b |
+| Data actions from MCP tool schemas | `upload_file` reads `upload · image`; `export_all` unclassified, then not offered; `--garbage` an unreadable call. | A6 |
+| Egress containment | The demo agent reads Open and violates Require containment; the OpenShell sandbox reads Contained. | A7, C6 |
+| Your own agent | `AGENT_CONTAINER=<yours>`; the collector finds the TLS itself, Node's bundled TLS and gzip streams included. | B1, B2 |
+| Observed traffic and declared config | Hosts, calls, bytes, tool calls and models; MCP servers, credential names, image digest (per-run values never count as drift). | A1, Inspect evidence |
+| An agent in an NVIDIA OpenShell sandbox | Watched from outside; its GET through OpenShell's supervisor shows in the Interaction log. | C1 to C8 |
+| Blocked by OpenShell | What OpenShell refused, read by the opt-in `openshell-collector`; not a violation, since nothing left the sandbox. | C9 |
+| Enforce the guardrail with OpenShell | **Download as OpenShell policy**, applied and rolled back by the user. | C10 |
+| Bundles also sent to Rail Center | Not in this walk: [INSTALL, Sending bundles to Rail Center](../../INSTALL.md#sending-bundles-to-rail-center). | - |
+
+## Short videos
+
+Scripts for four videos, each under two minutes, on one machine with this stack. Each is a slice of this runbook, ending on one sentence. They use the demo agent's commands; the videos are meant to run on a real OpenClaw agent (B2), so each step is to be redone as a prompt to that agent:
+
+| Video | Steps | The sentence |
+| --- | --- | --- |
+| 1. Introduction | A0, A1 (open with what datRail is: RailMon watches the agent from outside, RailDash holds it to a baseline) | "Nothing here was configured by hand. RailMon watched the agent and wrote this down." |
+| 2. Port drift and the guardrail | A2 to A4 | "The baseline is what it normally does. The guardrail turns that into rules, and anything unseen needs a person." |
+| 3. Tool misuse and data violations | A5, A6 | "Each tool call is classified from the schema the agent was given: read, upload, update, delete, execute. A tool the server never listed, or a call that is not even JSON-RPC, is flagged on its own." |
+| 4. Egress containment | A7, then C4 to C8 on a Linux host | "datRail reads from Docker whether the agent can reach the world at all. In a sandbox it cannot, except where the policy says so, and the collector still sees what it sends." |
+
 ## Troubleshooting
 
 - `openshell status` not reachable: restart the gateway (C1). Still down: `loginctl show-user $USER -p Linger` must say `Linger=yes`.
@@ -459,7 +488,9 @@ COMPOSE_PROFILES=openshell docker compose down -v
 - No **Blocked by OpenShell** and no "read by the collector": `docker compose logs openshell-collector`; the stack was started without `COMPOSE_PROFILES=openshell` (C5), or `openshell status` is not Connected.
 - `policy set` exits 1 or the sandbox stops answering after it: the file lacks the imported static sections (C7's import was skipped, and the header says `version: 1` without one). Roll back as in C10.
 - Nothing arrives for a Node agent started with `COLLECT_TARGET="--comm ..."`: Node bundles its TLS; use `AGENT_CONTAINER` instead (railmon#70, datrail-project#18).
-- `make test` on a Mac: since DR-254 (#67) its architecture and BTF checks ask Docker's engine, not the Mac. Stop the running stack first: `docker compose down; STACK_IMAGES=pinned make test; docker compose up -d` (INSTALL, Mac row).
+- `make test` on a Mac: its architecture and BTF checks ask Docker's engine, not the Mac. Stop the running stack first: `docker compose down; STACK_IMAGES=pinned make test; docker compose up -d` (INSTALL, Mac row).
+- A baseline locked under an older rule pack reads CONTRACT_MISMATCH: lock a fresh baseline on a fresh stack (A0).
+- A build from source dies with `curl: (35) Connection reset`: the Docker bridge MTU is above the host's; `docker build --network host` for railmon gets past it.
 
 ## Timings measured
 
