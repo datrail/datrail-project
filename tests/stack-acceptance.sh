@@ -679,11 +679,17 @@ PY
   # DR-250: a POST the read-only rule refuses at L7. The supervisor answers
   # the agent's own TLS with a 403, so the capture carries the request, and
   # the collector carries OpenShell's denial of it.
+  # The GET stops meanwhile. GitHub answers it 403 when the runner is rate
+  # limited, and RailDash holds any 403 for up to 5 minutes in case OpenShell
+  # denied it, so with one GET a cycle something is always held. The timeout
+  # outlasts the hold of the last GET.
+  docker exec "$agent" rm -f /sandbox/outbound
   docker exec "$agent" touch /sandbox/post
   RAILDASH_TOKEN_VALUE="$token" python3 tests/openshell/collector_acceptance.py \
-    --url "http://127.0.0.1:${RAILDASH_PORT:-8000}" --phase l7 \
+    --url "http://127.0.0.1:${RAILDASH_PORT:-8000}" --phase l7 --timeout 420 \
     | tee -a "$EVIDENCE_DIR/acceptance.txt"
   docker exec "$agent" rm -f /sandbox/post
+  docker exec "$agent" touch /sandbox/outbound
   # DR-259 (DR-194 M4): the guardrail in force, downloaded from RailDash as
   # an OpenShell policy (INSTALL's "Enforce the guardrail with OpenShell").
   RAILDASH_TOKEN_VALUE="$token" python3 tests/openshell/export_acceptance.py \
