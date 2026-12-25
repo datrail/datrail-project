@@ -119,6 +119,13 @@ case $arch in
   x86_64 | aarch64) ;;
   *) echo "Docker's engine runs on $arch; the images are built for x86_64 and arm64" >&2; exit 1 ;;
 esac
+# The pull is its own step, tried three times: a registry that doesn't answer
+# would otherwise read as a kernel without BTF.
+for try in 1 2 3; do
+  docker image inspect alpine > /dev/null 2>&1 || docker pull -q alpine > /dev/null && break
+  [[ $try != 3 ]] || { echo "couldn't pull alpine to check the kernel with (Docker says why above)" >&2; exit 1; }
+  sleep 5
+done
 docker run --rm alpine test -r /sys/kernel/btf/vmlinux \
   || { echo "Docker's kernel has no /sys/kernel/btf/vmlinux: RailMon's probes need BTF" >&2; exit 1; }
 # A pulled image is checked against the registry's digest with buildx,
