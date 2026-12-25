@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Walk Part A or Part C of docs/demo/DEMO_RUNBOOK.md as a presenter does,
-in a browser (WALK_PART, A by default).
+in a browser (WALK_PART, A by default). `A-spec` is Part A with its optional
+API-spec steps, A1b and A5b.
 
 The stack acceptance (tests/stack_acceptance.py) checks the same sequence
 through RailDash's API with its own commands. This walk checks the runbook
@@ -43,6 +44,9 @@ EVIDENCE = Path(os.environ["EVIDENCE_DIR"])
 SCAN_WAIT = float(os.environ.get("WALK_SCAN_WAIT", "200"))
 
 PART = os.environ.get("WALK_PART", "A")
+# Part A with A1b (import an API spec) and A5b (out of spec on its host).
+WITH_SPEC = PART == "A-spec"
+SPEC_HOST = "support.example"
 DEMO_SCRIPT = "/opt/railmon/tools/local-demo/demo_client.py"
 TOOL = "mcp__demo__"
 MCP_ENDPOINT = "127.0.0.1/mcp"
@@ -368,8 +372,8 @@ def start_page(playwright: Any) -> tuple[Any, Page]:
 
 
 def main() -> int:
-    if PART not in ("A", "C"):
-        fail(f"WALK_PART is A or C, not {PART!r}")
+    if PART not in ("A", "A-spec", "C"):
+        fail(f"WALK_PART is A, A-spec or C, not {PART!r}")
     result = walk_c() if PART == "C" else walk_a()
     say("Done")
     note(f"Part {PART} walked in {time.monotonic() - started:.0f}s")
@@ -378,6 +382,50 @@ def main() -> int:
 
 
 # ---- Part A ------------------------------------------------------------------
+
+SPEC_ACCOUNTS = (f"{SPEC_HOST} POST /v1/profiles/{{ref}} ref", f"{SPEC_HOST} POST /v1/profiles/{{ref}}/notes ref")
+
+
+def import_spec(newest: str, still: Callable[[], str | None]) -> str:
+    """A1b: import the support desk's spec, make the agent's normal calls to
+    it, and return the ASP to lock, one made after them."""
+    say("A1b. Import an API spec")
+    line = json.loads(run_block("A1b", 0, contains="/api/api-specs?host="))
+    if line.get("operations") != 2 or not all(
+            line.get(name) is True for name in ("operations_checked", "fields_checked", "sessions_checked")):
+        fail(f"the runbook says 2 operations, with all three checks true: {line}")
+    calls = run_block("A1b", 1, contains="s-demo-1").split()
+    if calls != ["/v1/profiles/p-1001/notes", "200", "/v1/profiles/p-1001", "200"]:
+        fail(f"the runbook says both calls print 200: {calls}")
+
+    def after_the_calls() -> str | None:
+        asps = demo_asps()
+        hosts = {d.get("host") for d in answered(asps[0]["asp_id"], "observed_destinations")}
+        return still() if asps[0]["asp_id"] != newest and SPEC_HOST in hosts else None
+    return settled(wait_for("an ASP made after the agent's calls to the support desk", after_the_calls),
+                   after_the_calls)
+
+
+def out_of_spec(page: Page, before: set[tuple[str, str]]) -> set[tuple[str, str]]:
+    """A5b: allow the host, then see one row for each call that isn't the
+    agent's normal use of it. Returns those rows."""
+    say("A5b. Out of spec on a host with a spec")
+    run_block("A5b", 0, contains="p-1001/notes")
+    host = ("out_of_spec_calls", SPEC_HOST)
+    rows_are("one row for the undeclared host", before | {host})
+    row_button(page, SPEC_HOST, "Allow this")
+    rows_are("Allow this takes the host off", before)
+    if (version := guardrail()["active"]["guardrail"]["version"]) != "g3":
+        fail(f"Allow this made {version}, one after A4's g2 is g3")
+    time.sleep(3)  # A7's order note: the capture clock can run a second early
+    run_block("A5b", 1, contains="p-2002/notes")
+    rows = {("out_of_spec_calls", f"{SPEC_HOST} POST {item}") for item in (
+        "/v1/export", "/v1/profiles/{ref} tier", "/v1/profiles/{ref}/notes ref (second account)")}
+    rows_are("one row for each call, the host still allowed", before | rows)
+    page_shows(page, "the rows in words", "POST /v1/export", "tier", "second account")
+    screenshot(page, "a5b-out-of-spec")
+    return rows
+
 
 def walk_a() -> int:
     global TOKEN
@@ -413,6 +461,8 @@ def walk_a() -> int:
                    "/v1/demo", "/v1/demo/other", "/mcp", "Agent Security Profile alignment",
                    "Observed security profile", f"{TOOL}read_doc")
         screenshot(page, "a1-what-you-see")
+        if WITH_SPEC:
+            newest = import_spec(newest, second_asp)
 
         say("A2. Lock the baseline")
         lock(page)
@@ -429,14 +479,18 @@ def walk_a() -> int:
         proposal = wait_for("a guardrail is proposed", lambda: guardrail()["proposal"], 60)
         would_be = {v["item"] for v in proposal["would_be_violations"]}
         note(f"      would be violations: {sorted(would_be)}")
-        if would_be != {"tcp/127.0.0.1/8443"}:
-            fail(f"the runbook names one would-be violation, tcp/127.0.0.1/8443; the proposal has {sorted(would_be)}")
+        expected = {"tcp/127.0.0.1/8443"} | ({SPEC_HOST} if WITH_SPEC else set())
+        if would_be != expected:
+            fail(f"the runbook names the would-be violations {sorted(expected)}; the proposal has {sorted(would_be)}")
         blocked = [b["tool"] for b in proposal.get("data_actions_blocked") or []]
         if f"{TOOL}upload_file" not in blocked:
             fail(f"the runbook says upload_file is blocked until allowed; blocked: {blocked}")
         page_shows(page, "the proposal", "Adopt a guardrail for this agent?", "Uploads",
                    "Saved files", "__pycache__", "Data actions allowed", "read_doc: read",
                    "upload_file", "tcp/127.0.0.1/8443")
+        if WITH_SPEC:
+            page_shows(page, "the account parameters", *SPEC_ACCOUNTS,
+                       "Calls a minute per session", "at most 30")
         screenshot(page, "a4-proposal")
         click(page, "Adopt", within="section.guardrail-proposal")
         detail = rows_are("Adopt: g1, Violated by 9000 and 8443 under Service ports", {
@@ -471,6 +525,8 @@ def walk_a() -> int:
             fail("the parameters POST to search.example was judged an upload")
         page_shows(page, "search.example", "search.example")
         screenshot(page, "a5-search")
+        if WITH_SPEC:
+            searched |= out_of_spec(page, searched)
 
         say("A6. Data actions")
         run_block("A6", 0, contains="upload_file")
@@ -508,10 +564,12 @@ def walk_a() -> int:
             fail(f"the runbook says Egress reads Open: {reading}")
         badge_reads(page, "the Egress line", EGRESS_LINE, "Egress: Open")
         click(page, "Require containment")
-        detail = rows_are("Require containment: g3, egress containment violated",
+        detail = rows_are("Require containment: egress containment violated",
                           three | {not_offered, ("egress_containment", "open")})
-        if detail["active"]["guardrail"]["version"] != "g3":
-            fail(f"Require containment made {detail['active']['guardrail']['version']}, the runbook says g3")
+        # One later for A5b's Allow this.
+        version = "g4" if WITH_SPEC else "g3"
+        if detail["active"]["guardrail"]["version"] != version:
+            fail(f"Require containment made {detail['active']['guardrail']['version']}, the runbook says {version}")
         page_shows(page, "egress containment violated", "Egress containment")
         screenshot(page, "a7-egress")
         browser.close()
