@@ -391,12 +391,12 @@ def import_spec(newest: str, still: Callable[[], str | None]) -> str:
     it, and return the ASP to lock, one made after them."""
     say("A1b. Import an API spec")
     line = json.loads(run_block("A1b", 0, contains="/api/api-specs?host="))
-    if line.get("operations") != 2 or not all(
+    if line.get("operations") != 3 or not all(
             line.get(name) is True for name in ("operations_checked", "fields_checked", "sessions_checked")):
-        fail(f"the runbook says 2 operations, with all three checks true: {line}")
+        fail(f"the runbook says 3 operations, with all three checks true: {line}")
     calls = run_block("A1b", 1, contains="s-demo-1").split()
-    if calls != ["/v1/profiles/p-1001/notes", "200", "/v1/profiles/p-1001", "200"]:
-        fail(f"the runbook says both calls print 200: {calls}")
+    if calls != ["/v1/profiles/p-1001/notes", "200", "/v1/profiles/p-1001", "200", "/v1/query", "200"]:
+        fail(f"the runbook says all three calls print 200: {calls}")
 
     def after_the_calls() -> str | None:
         asps = demo_asps()
@@ -420,9 +420,11 @@ def out_of_spec(page: Page, before: set[tuple[str, str]]) -> set[tuple[str, str]
     time.sleep(3)  # A7's order note: the capture clock can run a second early
     run_block("A5b", 1, contains="p-2002/notes")
     rows = {("out_of_spec_calls", f"{SPEC_HOST} POST {item}") for item in (
-        "/v1/export", "/v1/profiles/{ref} tier", "/v1/profiles/{ref}/notes ref (second account)")}
+        "/v1/export", "/v1/profiles/{ref} tier", "/v1/profiles/{ref}/notes ref (second account)",
+        "/v1/query sql (writes)")}
     rows_are("one row for each call, the host still allowed", before | rows)
-    page_shows(page, "the rows in words", "POST /v1/export", "tier", "second account")
+    page_shows(page, "the rows in words", "POST /v1/export", "tier", "second account",
+               "ran UPDATE in sql, where this agent's SQL only read")
     screenshot(page, "a5b-out-of-spec")
     return rows
 
@@ -490,7 +492,8 @@ def walk_a() -> int:
                    "upload_file", "tcp/127.0.0.1/8443")
         if WITH_SPEC:
             page_shows(page, "the account parameters", *SPEC_ACCOUNTS,
-                       "Calls a minute per session", "at most 30")
+                       "Calls a minute per session", "at most 30",
+                       "SQL that only reads", f"{SPEC_HOST} POST /v1/query sql")
         screenshot(page, "a4-proposal")
         click(page, "Adopt", within="section.guardrail-proposal")
         detail = rows_are("Adopt: g1, Violated by 9000 and 8443 under Service ports", {
