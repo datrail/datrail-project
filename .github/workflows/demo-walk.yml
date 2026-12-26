@@ -38,8 +38,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # A-spec is Part A with its optional API-spec steps, A1b and A5b.
-        part: [A, A-spec, C]
+        # A-spec is Part A with its optional API-spec steps, A1b and A5b;
+        # A-cut is A9, the short cut for a recording.
+        part: [A, A-spec, A-cut, C]
     name: walk Part ${{ matrix.part }} (x86_64)
     runs-on: ubuntu-26.04
     timeout-minutes: 45

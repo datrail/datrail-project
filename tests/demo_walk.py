@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Walk Part A or Part C of docs/demo/DEMO_RUNBOOK.md as a presenter does,
 in a browser (WALK_PART, A by default). `A-spec` is Part A with its optional
-API-spec steps, A1b and A5b.
+API-spec steps, A1b and A5b. `A-cut` is A9, the short cut for a recording.
 
 The stack acceptance (tests/stack_acceptance.py) checks the same sequence
 through RailDash's API with its own commands. This walk checks the runbook
@@ -45,7 +45,10 @@ SCAN_WAIT = float(os.environ.get("WALK_SCAN_WAIT", "200"))
 
 PART = os.environ.get("WALK_PART", "A")
 # Part A with A1b (import an API spec) and A5b (out of spec on its host).
-WITH_SPEC = PART == "A-spec"
+WITH_SPEC = PART in ("A-spec", "A-cut")
+# A9: the rows are on screen 10 s after the calls (0:15 to 0:25). The API is
+# polled every 5 s and the page every 2, so allow twice that.
+CUT_ROWS_WITHIN = 20
 SPEC_HOST = "support.example"
 DEMO_SCRIPT = "/opt/railmon/tools/local-demo/demo_client.py"
 TOOL = "mcp__demo__"
@@ -295,8 +298,7 @@ def click(page: Page, label: str, *, within: str = "body", exact: bool = True) -
     if button.count() != 1:
         screenshot(page, "button")
         fail(f"{button.count()} buttons {label!r} within {within}, expected one")
-    button.scroll_into_view_if_needed()
-    button.click()
+    button.click()  # scrolls to it, and finds it again when the page redraws
     note(f"clicked: {label}")
 
 
@@ -372,8 +374,8 @@ def start_page(playwright: Any) -> tuple[Any, Page]:
 
 
 def main() -> int:
-    if PART not in ("A", "A-spec", "C"):
-        fail(f"WALK_PART is A, A-spec or C, not {PART!r}")
+    if PART not in ("A", "A-spec", "A-cut", "C"):
+        fail(f"WALK_PART is A, A-spec, A-cut or C, not {PART!r}")
     result = walk_c() if PART == "C" else walk_a()
     say("Done")
     note(f"Part {PART} walked in {time.monotonic() - started:.0f}s")
@@ -414,10 +416,14 @@ def out_of_spec(page: Page, before: set[tuple[str, str]]) -> set[tuple[str, str]
     host = ("out_of_spec_calls", SPEC_HOST)
     rows_are("one row for the undeclared host", before | {host})
     row_button(page, SPEC_HOST, "Allow this")
-    rows_are("Allow this takes the host off", before)
+    rows_are("Allow this takes the host off", before, state="violated" if before else "held")
     if (version := guardrail()["active"]["guardrail"]["version"]) != "g3":
         fail(f"Allow this made {version}, one after A4's g2 is g3")
+    if not before:
+        badge_reads(page, "the guardrail card", GUARDRAIL_BADGE, "Held")
+        screenshot(page, "a9-held")
     time.sleep(3)  # A7's order note: the capture clock can run a second early
+    called = time.monotonic()
     run_block("A5b", 1, contains="p-2002/notes")
     rows = {("out_of_spec_calls", f"{SPEC_HOST} POST {item}") for item in (
         "/v1/export", "/v1/profiles/{ref} tier", "/v1/profiles/{ref}/notes ref (second account)",
@@ -425,8 +431,37 @@ def out_of_spec(page: Page, before: set[tuple[str, str]]) -> set[tuple[str, str]
     rows_are("one row for each call, the host still allowed", before | rows)
     page_shows(page, "the rows in words", "POST /v1/export", "tier", "second account",
                "ran UPDATE in sql, where this agent's SQL only read")
+    if not before:
+        badge_reads(page, "the guardrail card", GUARDRAIL_BADGE, "Violated")
+        timed("A9: from the calls to the rows on the page", called)
+        if (took := time.monotonic() - called) > CUT_ROWS_WITHIN:
+            fail(f"the rows took {took:.0f}s to show; the runbook's recording leaves 10")
     screenshot(page, "a5b-out-of-spec")
     return rows
+
+
+def short_cut(page: Page) -> None:
+    """A9: from A2's lock to the recording's last frame, then the reset for
+    another take."""
+    say("A9. The short cut")
+    proposal = wait_for("a guardrail is proposed", lambda: guardrail()["proposal"], 60)
+    would_be = {v["item"] for v in proposal["would_be_violations"]}
+    if would_be != {"tcp/127.0.0.1/8443", SPEC_HOST}:
+        fail(f"without A3, 8443 and {SPEC_HOST} would be violations; the proposal has {sorted(would_be)}")
+    page_shows(page, "the proposal", "Adopt a guardrail for this agent?")
+    click(page, "Adopt", within="section.guardrail-proposal")
+    rows_are("Adopt: one row, 8443", {("service_ports", "tcp/127.0.0.1/8443")})
+    row_button(page, "tcp/127.0.0.1/8443", "Allow this")
+    rows_are("Allow this: HELD", set(), state="held")
+    left = rows = out_of_spec(page, set())
+    for row in sorted(rows):
+        row_button(page, row[1], "Acknowledge")
+        left = left - {row}
+        rows_are(f"acknowledged {row[1]}", left, state="violated" if left else "held")
+    badge_reads(page, "the guardrail card", GUARDRAIL_BADGE, "Held")
+    time.sleep(3)
+    run_block("A5b", 1, contains="p-2002/notes")
+    rows_are("another take: the four rows are back", rows)
 
 
 def walk_a() -> int:
@@ -470,6 +505,10 @@ def walk_a() -> int:
         lock(page)
         note(f"      locked on {newest}'s card")
         screenshot(page, "a2-aligned")
+        if PART == "A-cut":
+            short_cut(page)
+            browser.close()
+            return 0
 
         say("A3. Drift")
         drift()
