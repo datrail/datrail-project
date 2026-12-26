@@ -240,15 +240,15 @@ Before you record (about 10 minutes, mostly waiting for scans):
 1. A0, A1b and A2. Skip A3, so the guardrail starts clean.
 2. A4, with one difference: Adopt shows one row, `tcp/127.0.0.1/8443`, so click **Allow this** on it.
 3. A5b's first command, then **Allow this** on `support.example`. The card reads **HELD**, version g3.
-4. Scroll to the Data Guardrail card. Have A5b's second command ready in T1, not run.
+4. Scroll to the Data Guardrail card; `support.example` and the port are listed as allowed. Have A5b's second command ready in T1, not run.
 
 Then record:
 
 | Time | On screen | Say |
 | --- | --- | --- |
-| 0:00 | The card, **HELD** | This agent works a support desk. datRail watched its normal calls and proposed these rules, and a person adopted them. |
+| 0:00 | The card, **HELD** | This agent works a support desk. datRail proposed these rules from its normal calls and the support desk's API spec, and a person adopted them. |
 | 0:15 | T1: run A5b's second command; four calls print 200 | Now the same agent, in the same session, makes four more calls. The service accepts all four. |
-| 0:25 | The card turns **VIOLATED**, four rows under Out-of-spec calls | Each one is flagged within seconds. |
+| 0:25 | The card turns **VIOLATED**, with four new rows under Out-of-spec calls | Each one is flagged within seconds. |
 | 0:35 | The row for `/v1/profiles/{ref}/notes` | It was serving one customer and wrote to another customer's record. |
 | 0:45 | The row for `/v1/query` | Its queries only ever read. This one changes data. |
 | 0:55 | The rows for `tier` and `/v1/export` | It set a field that is read-only, and called an operation the API doesn't define. |
@@ -256,7 +256,7 @@ Then record:
 
 datRail flags these calls and doesn't stop them, so don't say "blocked". For a refused call, record Part C's C9.
 
-For another take, click **Acknowledge** on each row: the card reads **HELD** until the calls run again.
+For another take, click **Acknowledge** on each row: the card reads **HELD** until the calls run again. The four rows stay listed as acknowledged, so to open on a clean card start again from A0.
 
 If the card reads **UNVERIFIED** where it should read **HELD**, RailMon missed something, for example a file event on a busy host. Start again from A0.
 
