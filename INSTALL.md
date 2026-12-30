@@ -905,7 +905,11 @@ runs, when its image sets no `PYTHON_VERSION` or `NODE_VERSION`, so
 (1 December 2026) reads `observed_destinations` from `railmon-collect`'s
 destinations summary, where it was `BLIND`; no longer reads the agent's own
 restart, a reboot or a recreate as drift; and spells a destination's host
-without one trailing dot. Check the
+without one trailing dot. Pack 26
+(RailMon `0.1.0-m27`) lists the agent's own `SKILL.md` skills and its MCP
+servers' API specs, and lists Claude Code's and Codex CLI's per-session files
+once per kind. A baseline locked on pack 26 or later stays comparable after
+an upgrade that only adds to the evidence. Check the
 newest ASP's evidence and lock it as the new baseline; it happens once per
 upgrade.
 
