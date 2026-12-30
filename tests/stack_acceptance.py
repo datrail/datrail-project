@@ -96,7 +96,15 @@ DEMO_SCRIPT = "/opt/railmon/tools/local-demo/demo_client.py"
 # offered" rows.
 DEMO_MCP_CALL = "/opt/railmon/tools/local-demo/demo_mcp_call.py"
 MCP_SERVER = "demo"
-MCP_ENDPOINT = "127.0.0.1/mcp"
+MCP_ENDPOINT = "127.0.0.1:8443/mcp"
+
+
+def row_key(row: dict) -> tuple[str, str]:
+    """A guardrail row's rule and item. RailDash up to v0.2.0-rc.25 names the
+    MCP endpoint without its port (DR-394); that reads as the same row."""
+    return row["rule"], row["item"].replace("127.0.0.1/mcp", MCP_ENDPOINT)
+
+
 MCP_TOOL_PREFIX = f"mcp__{MCP_SERVER}__"
 DATA_ACTIONS = "data_actions"
 EGRESS = "egress_containment"
@@ -196,7 +204,7 @@ class Guardrail:
         return proposal
 
     def rows(self) -> dict[tuple[str, str], dict]:
-        return {(r["rule"], r["item"]): r for r in self.detail()["rows"]}
+        return {row_key(r): r for r in self.detail()["rows"]}
 
     def row(self, rule: str, item: str) -> dict | None:
         return self.rows().get((rule, item))
@@ -235,7 +243,7 @@ class Guardrail:
         `may_count`: rows that are expected but needn't appear."""
         def counting() -> bool:
             detail = self.detail()
-            found = {(r["rule"], r["item"]) for r in detail["rows"] if r["counts"]}
+            found = {row_key(r) for r in detail["rows"] if r["counts"]}
             if exact and found - items - may_count:
                 sys.exit(f"FAIL: {what}: unexpected rows {sorted(found - items - may_count)}")
             if detail["state"] == "violated" and items <= found:
