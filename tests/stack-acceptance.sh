@@ -679,7 +679,7 @@ sys.exit("FAIL  no GET https://api.github.com/zen from the sandboxed agent withi
 PY
 
   # DR-266: railmon scan carries the sandbox's allow-list in the ASP, read
-  # from OpenShell by the collector (Daniel, 2026-10-28), not RailDash's record.
+  # from OpenShell by the collector, not RailDash's record.
   RAILDASH_TOKEN_VALUE="$token" python3 tests/openshell/collector_acceptance.py \
     --url "http://127.0.0.1:${RAILDASH_PORT:-8000}" --phase allow-list \
     | tee -a "$EVIDENCE_DIR/acceptance.txt"
