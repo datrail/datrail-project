@@ -52,7 +52,7 @@ CUT_ROWS_WITHIN = 20
 SPEC_HOST = "support.example"
 DEMO_SCRIPT = "/opt/railmon/tools/local-demo/demo_client.py"
 TOOL = "mcp__demo__"
-MCP_ENDPOINT = "127.0.0.1/mcp"
+MCP_ENDPOINT = "127.0.0.1:8443/mcp"
 
 started = time.monotonic()
 transcript = (EVIDENCE / "transcript.txt").open("a")

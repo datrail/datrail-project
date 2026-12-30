@@ -219,7 +219,7 @@ docker exec datrail-demo-agent python3 /opt/railmon/tools/local-demo/demo_mcp_ca
 docker exec datrail-demo-agent python3 /opt/railmon/tools/local-demo/demo_mcp_call.py --garbage
 ```
 
-Within seconds DATA ACTIONS shows three rows: `upload_file · upload` (carrying an image), `export_all · unclassified`, `127.0.0.1/mcp · unreadable call`; a minute later `export_all` gains `not offered by 127.0.0.1/mcp`. Data actions turns violated.
+Within seconds DATA ACTIONS shows three rows: `upload_file · upload` (carrying an image), `export_all · unclassified`, `127.0.0.1:8443/mcp · unreadable call`; a minute later `export_all` gains `not offered by 127.0.0.1:8443/mcp`. Data actions turns violated.
 
 ### A7. Egress (30 s)
 
