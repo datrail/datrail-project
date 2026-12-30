@@ -109,7 +109,7 @@ def main() -> int:
                       if g["host"] == "api.github.com" and "POST /markdown" in g["requests"]]
             held = [d["openshell_held"] for d, _ in denied if d.get("openshell_held")]
             seen = f"{len(posts)} captured POST /markdown, {len(denied)} L7 denial groups, held {held}"
-            # DR-261 (Lebin's DR-194 Q1): the captured request OpenShell
+            # DR-261: the captured request OpenShell
             # refused doesn't count against the guardrail in force. RailDash
             # holds it until OpenShell's denial of it arrives, then drops it,
             # so once nothing is held it must be in no uploads row.
