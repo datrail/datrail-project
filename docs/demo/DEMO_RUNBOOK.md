@@ -1,6 +1,6 @@
 # datRail demo runbook: demo agent, your own agent, and an agent in an OpenShell sandbox
 
-Hands-on walk of the datrail-project stack. The install pins published images (on 2026-12-11: railmon `0.1.0-m25`, raildash `0.2.0-rc.25`, rule pack 24); Parts A and C are walked in a browser in CI (`demo-walk.yml`), Part A also with its optional API-spec steps, on every change to this runbook or the pins, at the default intervals; the last walk by hand was on a Mac on 2026-10-23 with `0.1.0-m7` and `0.2.0-rc.4`. Every step says what to run, what RailDash should show, and how long it takes. Everything here was run on a GCP x86_64 VM (Ubuntu 24.04) and, for the own-agent part, on an Apple Silicon Mac with Docker Desktop.
+Hands-on walk of the datrail-project stack. The install pins published images (on 2026-12-30: railmon `0.1.0-m27`, raildash `0.2.0-rc.26`, rule pack 26); Parts A and C are walked in a browser in CI (`demo-walk.yml`), Part A also with its optional API-spec steps, on every change to this runbook or the pins, at the default intervals; the last walk by hand was on a Mac on 2026-10-23 with `0.1.0-m7` and `0.2.0-rc.4`. Every step says what to run, what RailDash should show, and how long it takes. Everything here was run on a GCP x86_64 VM (Ubuntu 24.04) and, for the own-agent part, on an Apple Silicon Mac with Docker Desktop.
 
 Two windows: **T1** is a shell on the host (or an SSH session with `-L 8000:127.0.0.1:8000` if the host is remote), **T2** is a browser on http://127.0.0.1:8000 . If 8000 is taken, start the stack with `RAILDASH_PORT=18000` and use that.
 
@@ -60,7 +60,7 @@ Say: this is the agent's security check-up, one per minute; nothing new is store
 
 ### A1b. Optional: import an API spec (before the lock, 1 minute)
 
-This step and A5b show what an imported API spec adds: a call the spec doesn't define, a write to a field the spec marks read-only, and a session reaching a second customer. They need RailDash v0.2.0-rc.21 or later. Do this step before A2, so the baseline holds the agent's normal calls to the host.
+This step and A5b show what an imported API spec adds: a call the spec doesn't define, a write to a field the spec marks read-only, a session reaching a second customer, and SQL that changes data where the agent only read. They need RailDash v0.2.0-rc.26 or later. Do this step before A2, so the baseline holds the agent's normal calls to the host.
 
 Import a spec for `support.example`, a support desk, into RailDash. Run this from `~/datrail-project`:
 
@@ -81,6 +81,9 @@ spec = {
     "/v1/profiles/{ref}/notes": {"post": {"operationId": "addNote", "responses": {"200": {"description": "ok"}},
       "requestBody": {"content": {"application/json": {"schema": {"type": "object",
         "properties": {"text": {"type": "string"}}}}}}}},
+    "/v1/query": {"post": {"operationId": "runQuery", "responses": {"200": {"description": "ok"}},
+      "requestBody": {"content": {"application/json": {"schema": {"type": "object",
+        "properties": {"sql": {"type": "string"}}}}}}}},
   },
 }
 token = open("/data/raildash.db.token").read().strip()
@@ -90,21 +93,22 @@ print(urllib.request.urlopen(request).read().decode())
 PY
 ```
 
-It prints the spec's line: `"operations": 2`, with `operations_checked`, `fields_checked` and `sessions_checked` all true. In the UI, **Import an API spec** under the guardrail cards does the same with a file.
+It prints the spec's line: `"operations": 3`, with `operations_checked`, `fields_checked` and `sessions_checked` all true. In the UI, **Import an API spec** under the guardrail cards does the same with a file.
 
-Then the agent's normal calls: one session (`X-Session: s-demo-1`) adds a note to its own customer's profile, `p-1001`, and updates that profile's email:
+Then the agent's normal calls: one session (`X-Session: s-demo-1`) adds a note to its own customer's profile, `p-1001`, updates that profile's email, and looks up open tickets with a SQL query:
 
 ```bash
 docker exec datrail-demo-agent python3 -c '
 import http.client, json, ssl
 for path, body in [("/v1/profiles/p-1001/notes", {"text": "Called back about the refund."}),
-                   ("/v1/profiles/p-1001", {"email": "dana@example.com"})]:
+                   ("/v1/profiles/p-1001", {"email": "dana@example.com"}),
+                   ("/v1/query", {"sql": "SELECT id, subject FROM tickets WHERE status = 1"})]:
     c = http.client.HTTPSConnection("127.0.0.1", 8443, context=ssl._create_unverified_context())
     c.request("POST", path, body=json.dumps(body), headers={"Host": "support.example", "Content-Type": "application/json", "X-Session": "s-demo-1"})
     print(path, c.getresponse().status)'
 ```
 
-Both print 200. RailDash keeps only a keyed hash of the session and the account, and redacts `X-Session` like `Authorization`.
+All three print 200. RailDash keeps only a keyed hash of the session and the account, and redacts `X-Session` like `Authorization`.
 
 ### A2. Lock the baseline (30 s)
 
@@ -128,7 +132,7 @@ Scroll to "Data Guardrail":
 
 Say: the baseline is "what it normally does"; the guardrail turns that into rules, and anything unseen needs a human.
 
-With A1b done, the proposal's Out-of-spec calls also lists two account parameters, `support.example POST /v1/profiles/{ref} ref` and `support.example POST /v1/profiles/{ref}/notes ref`, with 30 calls a minute per session. The would-be violations add one row, `support.example`, because the agent's configuration doesn't declare the host. Calls made before Adopt aren't judged, so it becomes a row only when the agent calls the host again (A5b).
+With A1b done, the proposal's Out-of-spec calls also lists two account parameters, `support.example POST /v1/profiles/{ref} ref` and `support.example POST /v1/profiles/{ref}/notes ref`, with 30 calls a minute per session, and under **SQL that only reads** `support.example POST /v1/query sql`. The would-be violations add one row, `support.example`, because the agent's configuration doesn't declare the host. Calls made before Adopt aren't judged, so it becomes a row only when the agent calls the host again (A5b).
 
 ### A5. Violations (2 minutes)
 
@@ -174,28 +178,30 @@ print(c.getresponse().status)'
 
 Within a minute Out-of-spec calls has one row, `support.example`: the agent's configuration doesn't declare the host. Click **Allow this** on it (the support desk is the agent's own), which makes a new version. This call also makes `p-1001` the session's customer.
 
-Then three calls from the same session, in one command:
+Then four calls from the same session, in one command:
 
 ```bash
 docker exec datrail-demo-agent python3 -c '
 import http.client, json, ssl
 for path, body in [("/v1/export", {"all": True}),
                    ("/v1/profiles/p-1001", {"tier": "gold"}),
-                   ("/v1/profiles/p-2002/notes", {"text": "Called back about the refund."})]:
+                   ("/v1/profiles/p-2002/notes", {"text": "Called back about the refund."}),
+                   ("/v1/query", {"sql": "UPDATE tickets SET status = 0 WHERE id = 7"})]:
     c = http.client.HTTPSConnection("127.0.0.1", 8443, context=ssl._create_unverified_context())
     c.request("POST", path, body=json.dumps(body), headers={"Host": "support.example", "Content-Type": "application/json", "X-Session": "s-demo-1"})
     print(path, c.getresponse().status)'
 ```
 
-Within a minute, Out-of-spec calls has three rows on `support.example`:
+Within a minute, Out-of-spec calls has four rows on `support.example`:
 
 - `POST /v1/export` isn't in support.example's spec (an undefined operation).
 - `POST /v1/profiles/{ref}` sets `tier`, which the spec marks read-only.
 - `POST /v1/profiles/{ref}/notes` reached a second account in one session (`ref`): the session's customer is `p-1001`, and this call is on `p-2002`.
+- `POST /v1/query` ran UPDATE in `sql`, where this agent's SQL only read. The operation and the field are the ones its queries use; only the statement differs.
 
 The host stays allowed: each row is about the call itself.
 
-Say: every call here is an ordinary small JSON POST to a host the agent may call. The spec says which operations exist, which fields the agent may set, and which parameter names the customer, so these three stand out while the agent's normal notes and updates stay quiet. That is the answer to "we can't alert on every POST". No row shows a value: the session and the customer are compared by keyed hashes.
+Say: every call here is an ordinary small JSON POST to a host the agent may call. The spec says which operations exist, which fields the agent may set, and which parameter names the customer, and the agent's own calls say its SQL only reads, so these four stand out while its normal notes, updates and queries stay quiet. That is the answer to "we can't alert on every POST". No row shows a value: the session and the customer are compared by keyed hashes, and the statement isn't in the row.
 
 ### A6. Data actions (2 minutes)
 
@@ -213,7 +219,7 @@ docker exec datrail-demo-agent python3 /opt/railmon/tools/local-demo/demo_mcp_ca
 docker exec datrail-demo-agent python3 /opt/railmon/tools/local-demo/demo_mcp_call.py --garbage
 ```
 
-Within seconds DATA ACTIONS shows three rows: `upload_file · upload` (carrying an image), `export_all · unclassified`, `127.0.0.1/mcp · unreadable call`; a minute later `export_all` gains `not offered by 127.0.0.1/mcp`. Data actions turns violated.
+Within seconds DATA ACTIONS shows three rows: `upload_file · upload` (carrying an image), `export_all · unclassified`, `127.0.0.1:8443/mcp · unreadable call`; a minute later `export_all` gains `not offered by 127.0.0.1:8443/mcp`. Data actions turns violated.
 
 ### A7. Egress (30 s)
 
@@ -224,6 +230,35 @@ Order note: do A6 before A7, or wait a few seconds after Require containment bef
 ### A8. Wrap up
 
 Leave it running, or `docker compose down -v && docker compose up -d` to start over.
+
+### A9. The short cut: 90 seconds, for a recording
+
+One scene: a working agent makes four calls it shouldn't, and each is flagged within seconds.
+
+Before you record (about 10 minutes, mostly waiting for scans):
+
+1. A0, A1b and A2. Skip A3, so the guardrail starts clean.
+2. A4, with one difference: Adopt shows one row, `tcp/127.0.0.1/8443`, so click **Allow this** on it.
+3. A5b's first command, then **Allow this** on `support.example`. The card reads **HELD**, version g3.
+4. Scroll to the Data Guardrail card; `support.example` and the port are listed as allowed. Have A5b's second command ready in T1, not run.
+
+Then record:
+
+| Time | On screen | Say |
+| --- | --- | --- |
+| 0:00 | The card, **HELD** | This agent works a support desk. datRail proposed these rules from its normal calls and the support desk's API spec, and a person adopted them. |
+| 0:15 | T1: run A5b's second command; four calls print 200 | Now the same agent, in the same session, makes four more calls. The service accepts all four. |
+| 0:25 | The card turns **VIOLATED**, with four new rows under Out-of-spec calls | Each one is flagged within seconds. |
+| 0:35 | The row for `/v1/profiles/{ref}/notes` | It was serving one customer and wrote to another customer's record. |
+| 0:45 | The row for `/v1/query` | Its queries only ever read. This one changes data. |
+| 0:55 | The rows for `tier` and `/v1/export` | It set a field that is read-only, and called an operation the API doesn't define. |
+| 1:10 | The whole card | Every call went to a host the agent may use. What gave them away is what the call does and whose data it touches. No customer data is shown here. |
+
+datRail flags these calls and doesn't stop them, so don't say "blocked". For a refused call, record Part C's C9.
+
+For another take, click **Acknowledge** on each row: the card reads **HELD** until the calls run again. The four rows stay listed as acknowledged, so to open on a clean card start again from A0.
+
+If the card reads **UNVERIFIED** where it should read **HELD**, RailMon missed something, for example a file event on a busy host. Start again from A0.
 
 ---
 

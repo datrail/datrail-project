@@ -337,7 +337,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/acceptance"
           docker run --rm --entrypoint python3 "$RAILDASH_IMAGE" -m raildash.acceptance \
             | tee "$RUNNER_TEMP/acceptance/asp-v1.json"
-          jq -e '.acceptance == "passed" and ([.checks[]] | all and length == 6)' \
+          jq -e '.acceptance == "passed" and ([.checks[]] | all and length >= 7)' \
             "$RUNNER_TEMP/acceptance/asp-v1.json"
       - name: Two agents and multi-agent drift, RailMon image against RailDash image
         env:
