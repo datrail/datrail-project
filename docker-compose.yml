@@ -84,7 +84,7 @@ x-sensor: &sensor
 
 services:
   raildash:
-    image: ${RAILDASH_IMAGE:-ghcr.io/datrail/raildash:0.2.0-rc.26@sha256:41071036134be38b51a4bd9e582067ec52bf01e117be460e9053b87ec2dc74a6}
+    image: ${RAILDASH_IMAGE:-ghcr.io/datrail/raildash:0.2.0-rc.27@sha256:178fe436dc22342963e29d35dc37450add6710055384d883cd238807d3f4571b}
     build:
       context: ${RAILDASH_SRC:-https://github.com/datrail/raildash.git}
     restart: unless-stopped
